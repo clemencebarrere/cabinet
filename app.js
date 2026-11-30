@@ -497,11 +497,12 @@ function vDossier() {
   if (A.tab === 'courrier') body = `<div class="ph"><h2>Courrier du dossier</h2><button class="xs" data-go="courrier">${ic('mail')}Classer un mail</button></div>${ms.map(m => mailRow(m)).join('') || '<div class="empty">Aucun mail classé. Utilisez le bouton « Classer » dans Outlook ou l’onglet Courrier.</div>'}`;
   if (A.tab === 'documents') { const f = d.folder || {}; const stk = subOf(d); const cur = A.files[filesKey(d)]; const tirs = [['__root', 'Tout le dossier'], ...Store.TIROIRS.map(t => [t, t.replace(/^\d+ /, '')])];
     body = `<div class="ph"><h2>Documents${f.imported ? ` <span class="pill b">${f.cree ? esc(f.emplacement || 'OneDrive') : 'Dossier repris'} : ${esc(f.nom || '')}</span>` : ''}</h2>${safeUrl(f.url) ? `<a class="btn xs" href="${esc(f.url)}" target="_blank" rel="noopener">${ic('ext')}Ouvrir dans ${f.imported && /my\.sharepoint/.test(f.url) ? 'OneDrive' : 'SharePoint'}</a>` : ''}</div>
-    <div class="tir">${tirs.map(([t, l]) => `<button aria-pressed="${A.tir === t}" data-a="tir" data-t="${esc(t)}">${ic('dossiers')}<span>${esc(l)}</span></button>`).join('')}</div>
+    <div class="tir">${tirs.map(([t, l]) => `<button aria-pressed="${A.tir === t}" data-a="tir" data-t="${esc(t)}" data-dropt="${esc(t)}">${ic('dossiers')}<span>${esc(l)}</span></button>`).join('')}</div>
     <div class="drop" id="drop"><span>Déposez des fichiers ici pour les ranger dans « ${esc((tirs.find(x => x[0] === A.tir) || [, ''])[1])} »</span><label class="btn xs">Choisir des fichiers<input id="up" type="file" multiple hidden></label></div>
     ${!Store.DEMO ? `<div class="bar" style="margin:0 0 6px">${stk.length ? `<button class="xs" data-a="sub-up">← Retour</button><span class="muted sm">${stk.map(x => esc(x.name)).join(' › ')}</span>` : ''}<span class="sp" style="flex:1"></span><button class="xs" data-a="f-newdir">+ Nouveau sous-dossier</button>${isMac() ? '<button class="xs" data-a="finder">Afficher dans le Finder</button>' : ''}</div>` : ''}
-    ${!cur || cur.loading ? '<div class="empty"><span class="spin"></span></div>' : cur.err ? `<div class="empty">${esc(cur.err)} <button class="xs" data-a="tir" data-t="${esc(A.tir)}">Réessayer</button></div>` : cur.items.length ? cur.items.map((x, i) => `<div class="li cl" data-a="${x.isFolder ? 'sub-in' : 'view'}" data-i="${i}"><div><div class="t1">${x.isFolder ? '📁 ' : ''}${esc(x.name)}</div><div class="muted sm">${esc(fmtDT(x.date))}${x.size && !x.isFolder ? ' · ' + size(x.size) : ''}</div></div><div class="ra">${x.isFolder ? '' : `${Store.lienOffice(x) ? `<button class="xs" data-a="f-edit" data-i="${i}">Modifier</button>` : ''}<button class="xs" data-a="view" data-i="${i}">Voir</button>`}<button class="xs" data-a="f-menu" data-i="${i}" aria-label="Plus d’actions">⋯</button>${x.isFolder ? '<span class="muted">›</span>' : ''}</div></div>`).join('') : `<div class="empty">${cur.none ? 'Ce tiroir sera créé au premier document rangé.' : 'Ce tiroir est vide.'}</div>`}`;
-    if (!cur) setTimeout(() => loadTir(d, A.tir), 0); }
+    ${!cur || cur.loading ? '<div class="empty"><span class="spin"></span></div>' : cur.err ? `<div class="empty">${esc(cur.err)} <button class="xs" data-a="tir" data-t="${esc(A.tir)}">Réessayer</button></div>` : cur.items.length ? cur.items.map((x, i) => `<div class="li cl" draggable="true" data-drag="${i}"${x.isFolder ? ` data-dropi="${i}"` : ''} data-a="${x.isFolder ? 'sub-in' : 'view'}" data-i="${i}"><div><div class="t1">${x.isFolder ? '📁 ' : ''}${esc(x.name)}</div><div class="muted sm">${esc(fmtDT(x.date))}${x.size && !x.isFolder ? ' · ' + size(x.size) : ''}</div></div><div class="ra">${x.isFolder ? '' : `${Store.lienOffice(x) ? `<button class="xs" data-a="f-edit" data-i="${i}">Modifier</button>` : ''}<button class="xs" data-a="view" data-i="${i}">Voir</button>`}<button class="xs" data-a="f-menu" data-i="${i}" aria-label="Plus d’actions">⋯</button>${x.isFolder ? '<span class="muted">›</span>' : ''}</div></div>`).join('') : `<div class="empty">${cur.none ? 'Ce tiroir sera créé au premier document rangé.' : 'Ce tiroir est vide.'}</div>`}`;
+    if (d.folder && d.folder.imported && !d.folder.tiroirsOk && !A.tirMk && !(A.tirTried = A.tirTried || {})[d.id]) { A.tirMk = d.id; A.tirTried[d.id] = 1; setTimeout(() => run(async () => { if (await Store.creerTiroirs(d)) { Object.keys(A.files).forEach(k => { if (k.startsWith(d.id + '|')) delete A.files[k]; }); toast('Sous-dossiers Correspondance, Pièces, Procédure et Facturation créés dans OneDrive'); } A.tirMk = null; render(); }), 0); }
+    else if (!cur) setTimeout(() => loadTir(d, A.tir), 0); }
   if (A.tab === 'agenda') body = `<div class="ph"><h2>Agenda du dossier</h2><button class="xs" data-a="new-ev" data-d="${esc(d.id)}">${ic('plus')}Événement</button></div>${mix(evs.filter(e => e.statut !== 'fait'), olItems().filter(o => o.d && o.d.id === d.id && o.date >= today()), false) || '<div class="empty">Aucun événement à venir.</div>'}${evs.some(e => e.statut === 'fait') ? `<div class="ph" style="border-top:1px solid var(--ln)"><h2 class="muted">Faits</h2></div>${evs.filter(e => e.statut === 'fait').sort((a, b) => evKey(b).localeCompare(evKey(a))).map(e => evRow(e)).join('')}` : ''}`;
   if (A.tab === 'temps') { const nf = tps.filter(x => !x.facture);
     body = `<div class="ph"><h2>Temps & frais</h2><span class="acts"><button class="xs" data-a="t-import" data-c="${esc(d.clientId)}">${ic('temps')}Importer depuis Timing</button><button class="xs" data-a="new-tps" data-d="${esc(d.id)}">${ic('plus')}Saisir</button></span></div>
@@ -616,16 +617,36 @@ const mailRef = (m, fileId, name) => { const d = dos(m.dossierId) || {}; return 
 const curItem = i => { const d = dos(A.did), cur = A.files[filesKey(d)]; return cur && cur.items[+i]; };
 const curFolder = async d => { const st = subOf(d); return st.length ? st[st.length - 1] : (await Store.tiroir(d, A.tir, true)); };
 const refreshFiles = () => { const d = dos(A.did); if (d) { delete A.files[filesKey(d)]; render(); } };
+async function moveTo(it, target, label) {
+  if (!it || !target || it.id === target.id) return;
+  await run(async () => { await Store.deplacer(it, target); toast(`« ${it.name} » déplacé dans ${label}`); });
+  const d = dos(A.did); Object.keys(A.files).forEach(k => { if (k.startsWith(d.id + '|')) delete A.files[k]; }); render();
+}
+function dndFiles() {
+  const main = document.getElementById('main'); if (!main || main.dataset.dnd) return; main.dataset.dnd = '1';
+  main.addEventListener('dragstart', e => { const r = e.target.closest && e.target.closest('[data-drag]'); if (!r) return; e.dataTransfer.setData('text/x-cab', r.dataset.drag); e.dataTransfer.effectAllowed = 'move'; });
+  const tgt = e => e.target.closest && e.target.closest('[data-dropt],[data-dropi]');
+  main.addEventListener('dragover', e => { const t = tgt(e); if (!t || ![...e.dataTransfer.types].includes('text/x-cab')) return; e.preventDefault(); t.classList.add('dropover'); });
+  main.addEventListener('dragleave', e => { const t = tgt(e); if (t) t.classList.remove('dropover'); });
+  main.addEventListener('drop', async e => {
+    const t = tgt(e); if (!t) return; const i = e.dataTransfer.getData('text/x-cab'); if (i === '') return; e.preventDefault(); e.stopPropagation(); t.classList.remove('dropover');
+    const it = curItem(i), d = dos(A.did); if (!it || !d) return;
+    if (t.dataset.dropt) { const tt = t.dataset.dropt; const ref = await Store.tiroir(d, tt, true); await moveTo(it, ref, tt === '__root' ? 'le dossier principal' : '« ' + tt.replace(/^\d+ /, '') + ' »'); }
+    else { const f = curItem(t.dataset.dropi); if (f && f.id !== it.id) await moveTo(it, f, '« ' + f.name + ' »'); }
+  });
+}
 function fileMenu(it) {
   const off = !it.isFolder && Store.lienOffice(it);
   openModal(`<div class="mh"><h2>${it.isFolder ? '📁 ' : ''}${esc(it.name)}</h2><button type="button" class="x" data-close aria-label="Fermer">×</button></div><div class="pb"><div class="fm">
   ${off ? '<button type="button" id="fm-edit">✏️ Modifier dans ' + (/ms-word/.test(off) ? 'Word' : /ms-excel/.test(off) ? 'Excel' : 'PowerPoint') + '</button>' : ''}
+  <div class="sm muted">Ranger dans :</div><div class="acts">${Store.TIROIRS.map(t => `<button type="button" class="xs" data-fmt="${esc(t)}">${esc(t.replace(/^\d+ /, ''))}</button>`).join('')}</div>
   <button type="button" id="fm-ren">Renommer</button><button type="button" id="fm-mv">Déplacer…</button>${isMac() ? '<button type="button" id="fm-fd">Afficher dans le Finder</button>' : ''}
   <button type="button" id="fm-del" class="dan">Supprimer</button></div></div>`);
   const m = document.getElementById('modal');
   if (off) m.querySelector('#fm-edit').onclick = () => { closeModal(); location.href = off; };
   m.querySelector('#fm-ren').onclick = () => { closeModal(); form('Renommer', [{ n: 'name', l: 'Nouveau nom', req: true }], { name: it.name }, async f => { await Store.renommer(it, f.name.trim()); toast('Renommé'); refreshFiles(); }); };
   m.querySelector('#fm-mv').onclick = () => { closeModal(); moveForm(it); };
+  m.querySelectorAll('[data-fmt]').forEach(b => b.onclick = async () => { closeModal(); const t = b.dataset.fmt; const ref = await Store.tiroir(dos(A.did), t, true); moveTo(it, ref, '« ' + t.replace(/^\d+ /, '') + ' »'); });
   if (m.querySelector('#fm-fd')) m.querySelector('#fm-fd').onclick = () => { closeModal(); run(() => Store.ouvrirFinder(it)); };
   m.querySelector('#fm-del').onclick = () => { closeModal(); confirmBox('Supprimer ' + (it.isFolder ? 'le sous-dossier' : 'le document'), `« ${it.name} »${it.isFolder ? ' et tout son contenu' : ''} part à la corbeille OneDrive (récupérable pendant 93 jours).`, 'Supprimer', async () => { await Store.supprimer(it); toast('Mis à la corbeille'); refreshFiles(); }); };
 }
@@ -778,6 +799,7 @@ function render() {
   const d = A.view === 'dossier' && dos(A.did); $('#crumb').textContent = d ? d.ref + ' · ' + ((clientOf(d) || {}).nom || '') : CRUMB[A.view] || '';
   main.innerHTML = A.view === 'dossiers' ? vDossiers() : A.view === 'dossier' ? vDossier() : A.view === 'contacts' ? vContacts() : A.view === 'agenda' ? vAgenda() : A.view === 'courrier' ? vCourrier() : A.view === 'temps' ? vTemps() : A.view === 'modeles' ? vModeles() : A.view === 'reprise' ? vReprise() : vAccueil();
   if (fid) { const el = document.getElementById(fid); if (el) { el.focus(); if (ss != null) try { el.setSelectionRange(ss, ss); } catch (_) { } } }
+  if (A.view === 'dossier' && A.tab === 'documents') dndFiles();
   const dr = $('#drop'); if (dr) { dr.ondragover = e => { e.preventDefault(); dr.classList.add('over'); }; dr.ondragleave = () => dr.classList.remove('over'); dr.ondrop = e => { e.preventDefault(); dr.classList.remove('over'); if (e.dataTransfer.files.length) uploadFiles([...e.dataTransfer.files]); }; }
 }
 function route() {
@@ -841,7 +863,7 @@ function loginScreen(msg) {
   } catch (e) { console.error(e); loginScreen(errMsg(e)); }
 })();
 /* mise à jour automatique : recharge la dernière version publiée */
-const APP_V = '10';
+const APP_V = '11';
 const majCheck = () => fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => { if (j && j.v && String(j.v) !== APP_V && !document.querySelector('.ov.on')) location.replace(location.pathname + '?v=' + j.v + location.hash); }).catch(() => { });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) majCheck(); }); setTimeout(majCheck, 4000); setInterval(majCheck, 30 * 60000);
 })();

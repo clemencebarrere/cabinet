@@ -370,7 +370,8 @@ const Store = {
       const adv = (d.intervenants || []).filter(i => i.role === 'Adversaire').map(i => (Store.get('contacts', i.contactId) || {}).nom).filter(Boolean)[0];
       const nom = safeName(adv ? `${c.nom} c ${adv}` : c.nom).slice(0, 100);
       const df = await ensureChild(base, nom, dv);
-      const folder = { id: df.id, url: df.webUrl, driveId: dv, imported: true, cree: true, nom, owner: S.me && S.me.mail, emplacement: em.label };
+      for (const t of TIROIRS) await ensureChild(df.id, t, dv);
+      const folder = { id: df.id, url: df.webUrl, driveId: dv, imported: true, cree: true, tiroirsOk: true, nom, owner: S.me && S.me.mail, emplacement: em.label };
       await Store.save('dossiers', Object.assign({}, d, { folder, emplacement: em })); return folder;
     }
     const cf = await ensureChild(site.rootId, safeName(c.nom));
@@ -378,6 +379,12 @@ const Store = {
     const tiroirs = {}; for (const t of TIROIRS) { const x = await ensureChild(df.id, t); tiroirs[t] = { id: x.id, url: x.webUrl, driveId: site.driveId }; }
     const folder = { id: df.id, url: df.webUrl, driveId: site.driveId, tiroirs };
     await Store.save('dossiers', Object.assign({}, d, { folder })); return folder;
+  },
+  /* crée dans OneDrive les 4 sous-dossiers (Correspondance, Pièces, Procédure, Facturation) d'un dossier repris */
+  async creerTiroirs(d) {
+    if (DEMO || !d.folder || !d.folder.imported || d.folder.tiroirsOk) return false;
+    for (const t of TIROIRS) await ensureChild(d.folder.id, t, d.folder.driveId);
+    await Store.save('dossiers', Object.assign({}, Store.get('dossiers', d.id) || d, { folder: Object.assign({}, d.folder, { tiroirsOk: true }) })); return true;
   },
   /* un tiroir du dossier ; pour un dossier repris, créé à l'intérieur du dossier existant seulement si besoin */
   async tiroir(d, t, create) {
@@ -476,7 +483,7 @@ const Store = {
     const base = safeName(`${dt.slice(0, 10)} ${sens === 'envoyé' ? 'envoi à' : 'de'} ${who || ''} - ${m.subject || 'sans objet'}`).slice(0, 140);
     progress('Enregistrement du mail…');
     const mime = await (await g(`/me/messages/${encodeURIComponent(id)}/$value`, { raw: true })).blob();
-    const dest = opts.dest && opts.dest.id ? opts.dest : (f.imported ? { id: f.id, driveId: f.driveId } : null);
+    const dest = opts.dest && opts.dest.id ? opts.dest : null;
     const mf = await Store.upload(dest || await Store.tiroir(d, TIROIRS[0], true), base + '.eml', new Blob([mime], { type: 'message/rfc822' }));
     const atts = [];
     if (opts.attachments) for (const a of (m.attachments || []).filter(a => !a.isInline)) {
@@ -773,7 +780,7 @@ function destPicker(host, d, onChange, o) {
     host.innerHTML = `<div class="dp"><div class="dp-path">📂 ${path.map(esc).join(' › ')}</div>
       <div class="dp-acts">${stack.length ? '<button type="button" class="xs" data-dp="up">← Remonter</button>' : ''}<button type="button" class="xs" data-dp="new">+ Nouveau sous-dossier</button></div>
       <div class="dp-list">${err ? `<div class="sm" style="color:var(--red)">${esc(err)}</div>` : items === null ? '<div class="sm muted"><span class="spin"></span> Lecture des sous-dossiers…</div>' : items.length ? items.map((x, i) => `<button type="button" class="dp-it" data-dp="in" data-i="${i}">📁 ${esc(x.name)} <span class="muted">›</span></button>`).join('') : '<div class="sm muted">Aucun sous-dossier ici.</div>'}</div>
-      <div class="sm muted" style="margin-top:4px">${esc(o.label || 'Le mail et ses pièces jointes seront rangés dans')} « ${esc(path[path.length - 1])} ».</div></div>`;
+      <div class="sm muted" style="margin-top:4px">${!stack.length && !o.label ? 'Par défaut : le mail dans « Correspondance », les pièces jointes dans « Pièces ». Choisissez un sous-dossier pour tout y ranger.' : `${esc(o.label || 'Le mail et ses pièces jointes seront rangés dans')} « ${esc(path[path.length - 1])} ».`}</div></div>`;
   };
   const load = async () => { items = null; err = null; draw(); try { if (!root) { const f = await Store.folder(d); root = f.imported ? { id: f.id, driveId: f.driveId, name: f.nom } : { id: f.id, driveId: f.driveId || (site && site.driveId), name: d.ref }; } items = (await Store.children(cur())).filter(x => x.isFolder && !(o.exclude && o.exclude === x.id)).sort((a, b) => a.name.localeCompare(b.name, 'fr')); } catch (e) { err = errMsg(e); } draw(); };
   host.onclick = async e => {

@@ -188,3 +188,5 @@ dl.kv dt{color:var(--mu)}dl.kv dd{margin:0;overflow-wrap:anywhere}
 .dp-it{text-align:left;justify-content:space-between;display:flex;width:100%;background:var(--sf);font-weight:500}
 
 .fm{display:flex;flex-direction:column;gap:8px}.fm button{justify-content:flex-start;text-align:left;min-height:42px}
+.dropover{outline:2px dashed var(--pri);outline-offset:-2px;background:var(--pri-bg)!important}
+[draggable=true]{-webkit-user-drag:element}
