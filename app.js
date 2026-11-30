@@ -445,8 +445,8 @@ function evRow(e, showD) {
 function mailRow(m, showD) {
   const d = dos(m.dossierId), other = m.sens === 'envoyé' ? (m.to && m.to[0] ? (m.to[0].name || m.to[0].address) : '') : (m.from && (m.from.name || m.from.address));
   return `<div class="li cl" data-a="toggle" data-id="${esc(m.id)}"><div><div class="t1">${m.sens === 'envoyé' ? '<span class="pill b">Envoyé</span> ' : ''}${esc(m.subject)}</div><div class="muted sm">${m.sens === 'envoyé' ? 'À ' : 'De '}${esc(other)} · ${esc(fmtDT(m.date))}${showD && d ? ` · <a href="#d-${esc(d.id)}">${esc(dLabel(d))}</a>` : ''}</div>
-  ${m.attachments && m.attachments.length ? `<div class="chips">${m.attachments.map(a => safeUrl(a.url) ? `<a class="pill" href="${esc(a.url)}" target="_blank" rel="noopener">📎 ${esc(a.name)}</a>` : `<span class="pill${a.error ? ' r' : ''}">📎 ${esc(a.name)}${a.error ? ' (échec)' : ''}</span>`).join('')}</div>` : ''}</div>
-  <div class="ra">${safeUrl(m.url) ? `<a class="btn xs" href="${esc(m.url)}" target="_blank" rel="noopener">Ouvrir</a>` : ''}${safeUrl(m.webLink) ? `<a class="btn xs" href="${esc(m.webLink)}" target="_blank" rel="noopener">Outlook</a>` : ''}${showD ? '' : `<button class="xs" data-a="mail-move" data-id="${esc(m.id)}">Déplacer</button><button class="xs dan" data-a="mail-del" data-id="${esc(m.id)}">Retirer</button>`}</div>
+  ${m.attachments && m.attachments.length ? `<div class="chips">${m.attachments.map((a, k) => a.fileId ? `<button type="button" class="pill" data-a="att-view" data-id="${esc(m.id)}" data-k="${k}">📎 ${esc(a.name)}</button>` : `<span class="pill${a.error ? ' r' : ''}">📎 ${esc(a.name)}${a.error ? ' (échec)' : ''}</span>`).join('')}</div>` : ''}</div>
+  <div class="ra">${m.fileId ? `<button class="xs" data-a="mail-view" data-id="${esc(m.id)}">Lire</button>${isMac() ? `<button class="xs" data-a="mail-ol" data-id="${esc(m.id)}">Outlook</button>` : ''}` : ''}${showD ? '' : `<button class="xs" data-a="mail-move" data-id="${esc(m.id)}">Déplacer</button><button class="xs dan" data-a="mail-del" data-id="${esc(m.id)}">Retirer</button>`}</div>
   ${A.open[m.id] ? `<div class="full body">${esc(m.excerpt || '(pas d’aperçu)')}</div>` : ''}</div>`;
 }
 
@@ -552,7 +552,7 @@ function vCourrier() {
     else { const s = (A.sugg[m.id] && A.sugg[m.id].d) ? A.sugg[m.id] : Store.suggest(m)[0];
       sg = s ? `<div class="sug"><span class="lb">${s.ia ? 'Proposé par Claude' : 'Dossier proposé'} : <b>${esc(s.d.ref)} · ${esc((clientOf(s.d) || {}).nom || '')}</b> — ${esc(s.d.titre)}<br><span class="muted sm">${esc(s.why.join(', '))} · confiance ${s.score} %</span></span><button class="xs pri" data-a="ib-classer" data-i="${i}" data-d="${esc(s.d.id)}">Classer ici</button><button class="xs" data-a="ib-autre" data-i="${i}">Autre dossier</button>${s.ia ? '' : `<button class="xs" data-a="ib-claude" data-i="${i}">${ic('spark')}Claude</button>`}</div>`
         : `<div class="sug none"><span class="lb muted">Aucun dossier reconnu.</span><button class="xs" data-a="ib-autre" data-i="${i}">Choisir un dossier</button><button class="xs" data-a="ib-new" data-i="${i}">Nouveau dossier</button><button class="xs" data-a="ib-claude" data-i="${i}">${ic('spark')}Demander à Claude</button></div>`; }
-    return `<div class="li"><div><div class="t1">${esc(m.subject)}</div><div class="muted sm">${esc(m.from.name || m.from.address)}${m.from.name ? ' &lt;' + esc(m.from.address) + '&gt;' : ''} · ${esc(fmtDT(m.date))}${m.hasAttachments ? ' · 📎' : ''}</div>${m.preview ? `<div class="sm muted" style="margin-top:3px">${esc(m.preview.replace(/\s+/g, ' ').slice(0, 180))}</div>` : ''}</div><div class="ra">${safeUrl(m.webLink) ? `<a class="btn xs" href="${esc(m.webLink)}" target="_blank" rel="noopener">Ouvrir</a>` : ''}</div>${sg}</div>`;
+    return `<div class="li"><div><div class="t1">${esc(m.subject)}</div><div class="muted sm">${esc(m.from.name || m.from.address)}${m.from.name ? ' &lt;' + esc(m.from.address) + '&gt;' : ''} · ${esc(fmtDT(m.date))}${m.hasAttachments ? ' · 📎' : ''}</div>${m.preview ? `<div class="sm muted" style="margin-top:3px">${esc(m.preview.replace(/\s+/g, ' ').slice(0, 180))}</div>` : ''}</div><div class="ra"><button class="xs" data-a="ib-open" data-i="${i}">Lire</button></div>${sg}</div>`;
   }).join('') || '<div class="empty">Aucun mail.</div>'}${I.next ? `<div class="pb" style="text-align:center"><button data-a="ib-more">${I.loading ? '<span class="spin"></span>' : 'Mails suivants'}</button></div>` : ''}</div>`;
 }
 function vTemps() {
@@ -593,12 +593,13 @@ async function pdfCanvases(blob, box) {
 async function viewDoc(it) {
   closeViewer();
   const v = document.createElement('div'); v.id = 'viewer'; v.className = 'viewer';
-  v.innerHTML = `<div class="vh"><b class="vt">${esc(it.name)}</b><span class="sp"></span>${isMac() ? '<button class="xs" id="vfd">Finder</button>' : ''}<a class="btn xs" id="vdl" hidden>Télécharger</a><button class="xs" id="vx">Fermer</button></div><div class="vb" id="vb"><div class="empty"><span class="spin"></span> Ouverture…</div></div>`;
-  document.body.appendChild(v); v.querySelector('#vx').onclick = closeViewer; if (v.querySelector('#vfd')) v.querySelector('#vfd').onclick = () => run(() => Store.ouvrirFinder(it));
+  v.innerHTML = `<div class="vh"><b class="vt">${esc(it.name)}</b><span class="sp"></span>${it.msg ? '<a class="btn xs" href="ms-outlook://">Ouvrir Outlook</a>' : isMac() ? `${/\.eml$/i.test(it.name) && it.id ? '<button class="xs" id="vol">Outlook</button>' : ''}<button class="xs" id="vfd">Finder</button>` : ''}<a class="btn xs" id="vdl" hidden>Télécharger</a><button class="xs" id="vx">Fermer</button></div><div class="vb" id="vb"><div class="empty"><span class="spin"></span> Ouverture…</div></div>`;
+  document.body.appendChild(v); v.querySelector('#vx').onclick = closeViewer; if (v.querySelector('#vfd')) v.querySelector('#vfd').onclick = () => run(() => Store.ouvrirFinder(it)); if (v.querySelector('#vol')) v.querySelector('#vol').onclick = () => run(() => Store.ouvrirOutlook(it));
   const vb = v.querySelector('#vb'), kind = Store.viewKind(it.name), mobile = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
   const showPdf = async blob => { if (mobile) { vb.innerHTML = '<div class="empty"><span class="spin"></span></div>'; vb.style.overflow = 'auto'; await pdfCanvases(blob, vb); } else { viewUrl = URL.createObjectURL(blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' })); vb.innerHTML = `<iframe src="${viewUrl}" title="${esc(it.name)}"></iframe>`; } };
   const dl = async () => { const a = v.querySelector('#vdl'); a.hidden = false; a.onclick = async e => { e.preventDefault(); const b = await Store.fileBlob(it); const u = URL.createObjectURL(b); const l = document.createElement('a'); l.href = u; l.download = it.name; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }; };
   try {
+    if (it.msg) { const m = parseEml(await Store.mime(it.msg.id)); vb.innerHTML = `<div class="vmail"><h2>${esc(m.subject || it.msg.subject || '(sans objet)')}</h2><div class="muted sm"><b>De :</b> ${esc(m.from || '')}<br><b>À :</b> ${esc(m.to || '')}<br><b>Date :</b> ${esc(m.date ? fmtDT(new Date(m.date)) : '')}</div><pre>${esc(m.text || '')}</pre></div>`; return; }
     dl();
     if (kind === 'pdf') await showPdf(await Store.fileBlob(it));
     else if (kind === 'conv') { try { await showPdf(await Store.fileBlob(it, true)); } catch (e) { const u = await Store.previewUrl(it); vb.innerHTML = `<iframe src="${esc(u)}" title="${esc(it.name)}"></iframe>`; } }
@@ -611,6 +612,7 @@ async function viewDoc(it) {
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('viewer')) closeViewer(); });
 
 /* ---------- chargements ---------- */
+const mailRef = (m, fileId, name) => { const d = dos(m.dossierId) || {}; return { id: fileId, driveId: (d.folder && d.folder.driveId) || undefined, name: name || '' }; };
 const isMac = () => /Macintosh/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1) && !Store.DEMO;
 const subOf = d => (A.sub = A.sub || {})[d.id + '|' + A.tir] || [];
 const filesKey = d => { const st = subOf(d); return d.id + '|' + A.tir + (st.length ? '|' + st[st.length - 1].id : ''); };
@@ -663,6 +665,10 @@ const ACT = {
   'sub-in': x => { const d = dos(A.did), cur = A.files[filesKey(d)], it = cur && cur.items[+x.i]; if (!it) return; const k = A.did + '|' + A.tir; (A.sub = A.sub || {})[k] = subOf(d).concat([{ id: it.id, driveId: it.driveId, name: it.name }]); delete A.files[filesKey(d)]; render(); },
   'sub-up': () => { const d = dos(A.did); A.sub[A.did + '|' + A.tir] = subOf(d).slice(0, -1); render(); },
   finder: () => run(async () => { const d = dos(A.did), st = subOf(d); const ref = st.length ? st[st.length - 1] : await Store.tiroir(d, A.tir, false) || await Store.tiroir(d, '__root', false); await Store.ouvrirFinder(ref); }),
+  'mail-view': x => { const m = Store.get('mails', x.id); if (m) viewDoc(mailRef(m, m.fileId, (m.subject || 'mail') + '.eml')); },
+  'mail-ol': x => { const m = Store.get('mails', x.id); if (m) run(() => Store.ouvrirOutlook(mailRef(m, m.fileId))); },
+  'att-view': x => { const m = Store.get('mails', x.id), a = m && (m.attachments || [])[+x.k]; if (a) viewDoc(mailRef(m, a.fileId, a.name)); },
+  'ib-open': x => { const m = A.inbox.items[+x.i]; if (m) viewDoc({ msg: m, name: (m.subject || 'mail') + '.eml' }); },
   view: x => { const d = dos(A.did), cur = A.files[filesKey(d)], it = cur && cur.items[+x.i]; if (it) viewDoc(it); },
   'add-int': () => intervenantForm(dos(A.did)),
   'del-int': x => { const d = dos(A.did); const it = (d.intervenants || []).slice(); it.splice(+x.k, 1); run(() => Store.save('dossiers', Object.assign({}, d, { intervenants: it }))); },

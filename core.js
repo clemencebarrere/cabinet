@@ -601,10 +601,11 @@ Store.cheminLocal = async function (ref) {
   const pp = decodeURIComponent(String((it.parentReference || {}).path || '').replace(/^\/drives?(\/[^/]+)?\/root:?/, '')).replace(/^\/+/, '');
   return { k: site && dv === site.driveId ? 'site' : 'me', path: pp ? pp + '/' + it.name : it.name };
 };
-Store.ouvrirFinder = async function (ref) {
-  const c = await Store.cheminLocal(ref);
-  location.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent('Ouvrir dans Finder') + '&input=text&text=' + encodeURIComponent(c.k + '|' + c.path);
-};
+const lancerRaccourci = (mode, c) => { location.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent('Ouvrir dans Finder') + '&input=text&text=' + encodeURIComponent(mode + '|' + c.k + '|' + c.path); };
+Store.ouvrirFinder = async ref => lancerRaccourci('finder', await Store.cheminLocal(ref));
+/* ouvre la copie .eml d'un mail classé dans l'application Outlook du Mac */
+Store.ouvrirOutlook = async ref => lancerRaccourci('outlook', await Store.cheminLocal(ref));
+Store.mime = async id => g(`/me/messages/${encodeURIComponent(id)}/$value`);
 Store.previewUrl = async item => (await g(`/drives/${item.driveId || site.driveId}/items/${item.id}/preview`, { method: 'POST', body: {} })).getUrl;
 Store.reglage = cle => (S.data.reglages || []).find(r => r.cle === cle);
 Store.setReglage = async (cle, valeur) => { const r = Store.reglage(cle); if (valeur == null) { if (r) await Store.remove('reglages', r.id); return; } await Store.save('reglages', Object.assign({}, r || {}, { cle, valeur })); };
