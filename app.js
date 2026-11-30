@@ -499,7 +499,7 @@ function vDossier() {
     body = `<div class="ph"><h2>Documents${f.imported ? ` <span class="pill b">${f.cree ? esc(f.emplacement || 'OneDrive') : 'Dossier repris'} : ${esc(f.nom || '')}</span>` : ''}</h2>${safeUrl(f.url) ? `<a class="btn xs" href="${esc(f.url)}" target="_blank" rel="noopener">${ic('ext')}Ouvrir dans ${f.imported && /my\.sharepoint/.test(f.url) ? 'OneDrive' : 'SharePoint'}</a>` : ''}</div>
     <div class="tir">${tirs.map(([t, l]) => `<button aria-pressed="${A.tir === t}" data-a="tir" data-t="${esc(t)}">${ic('dossiers')}<span>${esc(l)}</span></button>`).join('')}</div>
     <div class="drop" id="drop"><span>Déposez des fichiers ici pour les ranger dans « ${esc((tirs.find(x => x[0] === A.tir) || [, ''])[1])} »</span><label class="btn xs">Choisir des fichiers<input id="up" type="file" multiple hidden></label></div>
-    ${stk.length ? `<div class="bar" style="margin:0 0 6px"><button class="xs" data-a="sub-up">← Retour</button><span class="muted sm">${stk.map(x => esc(x.name)).join(' › ')}</span></div>` : ''}
+    ${stk.length || isMac() ? `<div class="bar" style="margin:0 0 6px">${stk.length ? `<button class="xs" data-a="sub-up">← Retour</button><span class="muted sm">${stk.map(x => esc(x.name)).join(' › ')}</span>` : ''}<span class="sp" style="flex:1"></span>${isMac() ? '<button class="xs" data-a="finder">Afficher dans le Finder</button>' : ''}</div>` : ''}
     ${!cur || cur.loading ? '<div class="empty"><span class="spin"></span></div>' : cur.err ? `<div class="empty">${esc(cur.err)} <button class="xs" data-a="tir" data-t="${esc(A.tir)}">Réessayer</button></div>` : cur.items.length ? cur.items.map((x, i) => `<div class="li cl" data-a="${x.isFolder ? 'sub-in' : 'view'}" data-i="${i}"><div><div class="t1">${x.isFolder ? '📁 ' : ''}${esc(x.name)}</div><div class="muted sm">${esc(fmtDT(x.date))}${x.size && !x.isFolder ? ' · ' + size(x.size) : ''}</div></div><div class="ra">${x.isFolder ? '<span class="muted">›</span>' : `<button class="xs" data-a="view" data-i="${i}">Voir</button>`}</div></div>`).join('') : `<div class="empty">${cur.none ? 'Ce tiroir sera créé au premier document rangé.' : 'Ce tiroir est vide.'}</div>`}`;
     if (!cur) setTimeout(() => loadTir(d, A.tir), 0); }
   if (A.tab === 'agenda') body = `<div class="ph"><h2>Agenda du dossier</h2><button class="xs" data-a="new-ev" data-d="${esc(d.id)}">${ic('plus')}Événement</button></div>${mix(evs.filter(e => e.statut !== 'fait'), olItems().filter(o => o.d && o.d.id === d.id && o.date >= today()), false) || '<div class="empty">Aucun événement à venir.</div>'}${evs.some(e => e.statut === 'fait') ? `<div class="ph" style="border-top:1px solid var(--ln)"><h2 class="muted">Faits</h2></div>${evs.filter(e => e.statut === 'fait').sort((a, b) => evKey(b).localeCompare(evKey(a))).map(e => evRow(e)).join('')}` : ''}`;
@@ -593,8 +593,8 @@ async function pdfCanvases(blob, box) {
 async function viewDoc(it) {
   closeViewer();
   const v = document.createElement('div'); v.id = 'viewer'; v.className = 'viewer';
-  v.innerHTML = `<div class="vh"><b class="vt">${esc(it.name)}</b><span class="sp"></span><a class="btn xs" id="vdl" hidden>Télécharger</a><button class="xs" id="vx">Fermer</button></div><div class="vb" id="vb"><div class="empty"><span class="spin"></span> Ouverture…</div></div>`;
-  document.body.appendChild(v); v.querySelector('#vx').onclick = closeViewer;
+  v.innerHTML = `<div class="vh"><b class="vt">${esc(it.name)}</b><span class="sp"></span>${isMac() ? '<button class="xs" id="vfd">Finder</button>' : ''}<a class="btn xs" id="vdl" hidden>Télécharger</a><button class="xs" id="vx">Fermer</button></div><div class="vb" id="vb"><div class="empty"><span class="spin"></span> Ouverture…</div></div>`;
+  document.body.appendChild(v); v.querySelector('#vx').onclick = closeViewer; if (v.querySelector('#vfd')) v.querySelector('#vfd').onclick = () => run(() => Store.ouvrirFinder(it));
   const vb = v.querySelector('#vb'), kind = Store.viewKind(it.name), mobile = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
   const showPdf = async blob => { if (mobile) { vb.innerHTML = '<div class="empty"><span class="spin"></span></div>'; vb.style.overflow = 'auto'; await pdfCanvases(blob, vb); } else { viewUrl = URL.createObjectURL(blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' })); vb.innerHTML = `<iframe src="${viewUrl}" title="${esc(it.name)}"></iframe>`; } };
   const dl = async () => { const a = v.querySelector('#vdl'); a.hidden = false; a.onclick = async e => { e.preventDefault(); const b = await Store.fileBlob(it); const u = URL.createObjectURL(b); const l = document.createElement('a'); l.href = u; l.download = it.name; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }; };
@@ -611,6 +611,7 @@ async function viewDoc(it) {
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('viewer')) closeViewer(); });
 
 /* ---------- chargements ---------- */
+const isMac = () => /Macintosh/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1) && !Store.DEMO;
 const subOf = d => (A.sub = A.sub || {})[d.id + '|' + A.tir] || [];
 const filesKey = d => { const st = subOf(d); return d.id + '|' + A.tir + (st.length ? '|' + st[st.length - 1].id : ''); };
 async function loadTir(d, t) {
@@ -661,6 +662,7 @@ const ACT = {
   tir: x => { A.tir = x.t; (A.sub = A.sub || {})[A.did + '|' + x.t] = []; delete A.files[A.did + '|' + x.t]; render(); },
   'sub-in': x => { const d = dos(A.did), cur = A.files[filesKey(d)], it = cur && cur.items[+x.i]; if (!it) return; const k = A.did + '|' + A.tir; (A.sub = A.sub || {})[k] = subOf(d).concat([{ id: it.id, driveId: it.driveId, name: it.name }]); delete A.files[filesKey(d)]; render(); },
   'sub-up': () => { const d = dos(A.did); A.sub[A.did + '|' + A.tir] = subOf(d).slice(0, -1); render(); },
+  finder: () => run(async () => { const d = dos(A.did), st = subOf(d); const ref = st.length ? st[st.length - 1] : await Store.tiroir(d, A.tir, false) || await Store.tiroir(d, '__root', false); await Store.ouvrirFinder(ref); }),
   view: x => { const d = dos(A.did), cur = A.files[filesKey(d)], it = cur && cur.items[+x.i]; if (it) viewDoc(it); },
   'add-int': () => intervenantForm(dos(A.did)),
   'del-int': x => { const d = dos(A.did); const it = (d.intervenants || []).slice(); it.splice(+x.k, 1); run(() => Store.save('dossiers', Object.assign({}, d, { intervenants: it }))); },

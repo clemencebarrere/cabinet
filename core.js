@@ -594,6 +594,17 @@ Store.fileBlob = async function (item, asPdf) {
   const it = await g(`/drives/${dv}/items/${item.id}?select=id,@microsoft.graph.downloadUrl`);
   const r = await fetch(it['@microsoft.graph.downloadUrl']); if (!r.ok) throw new Error('Téléchargement impossible (' + r.status + ')'); return r.blob();
 };
+/* Chemin d'un élément dans la copie synchronisée OneDrive du Mac (pour l'ouvrir dans le Finder via le raccourci « Ouvrir dans Finder ») */
+Store.cheminLocal = async function (ref) {
+  const dv = ref.driveId || site.driveId;
+  const it = await g(`/drives/${dv}/items/${ref.id}?$select=name,parentReference`);
+  const pp = decodeURIComponent(String((it.parentReference || {}).path || '').replace(/^\/drives?(\/[^/]+)?\/root:?/, '')).replace(/^\/+/, '');
+  return { k: site && dv === site.driveId ? 'site' : 'me', path: pp ? pp + '/' + it.name : it.name };
+};
+Store.ouvrirFinder = async function (ref) {
+  const c = await Store.cheminLocal(ref);
+  location.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent('Ouvrir dans Finder') + '&input=text&text=' + encodeURIComponent(c.k + '|' + c.path);
+};
 Store.previewUrl = async item => (await g(`/drives/${item.driveId || site.driveId}/items/${item.id}/preview`, { method: 'POST', body: {} })).getUrl;
 Store.reglage = cle => (S.data.reglages || []).find(r => r.cle === cle);
 Store.setReglage = async (cle, valeur) => { const r = Store.reglage(cle); if (valeur == null) { if (r) await Store.remove('reglages', r.id); return; } await Store.save('reglages', Object.assign({}, r || {}, { cle, valeur })); };
