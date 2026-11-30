@@ -315,7 +315,7 @@ function vModeles() {
   <p style="margin-top:0"><b>Le plus simple :</b> déposez votre papier à en-tête vierge (.docx). L’application écrit à la suite le destinataire, la date, l’objet, le texte et votre nom.</p>
   <p><b>Pour placer chaque élément vous-même</b>, écrivez ces champs dans votre modèle Word, entre accolades :</p>
   <table class="t" style="font-size:13px">${CHAMPS.map(([c, l]) => `<tr><td class="nw"><code>${esc(c)}</code></td><td>${esc(l)}</td></tr>`).join('')}</table>
-  <p class="muted">Les modèles sont rangés dans SharePoint : ${esc(Store.modeles.path())}.</p></div></section></div>`;
+  <p class="muted">Les modèles sont rangés dans ${esc(Store.modeles.lieu())} : ${esc(Store.modeles.path())}. <a href="#" data-a="mod-path">Modifier</a></p></div></section></div>`;
 }
 async function uploadModele(file) {
   if (!/\.docx$/i.test(file.name)) return toast('Choisissez un fichier Word (.docx).');
@@ -609,20 +609,28 @@ const ACT = {
   'ib-classer': x => { const m = A.inbox.items[+x.i], d = dos(x.d); if (m && d) classify(m, d); },
   'ib-autre': x => { const m = A.inbox.items[+x.i]; if (m) pickDossier('Classer « ' + m.subject.slice(0, 60) + ' »', d => classify(m, d), m); },
   'ib-new': x => { const m = A.inbox.items[+x.i]; if (m) newDossierFromMail(m, d => classify(m, d)); },
+  'mod-path': () => modPathForm(),
   settings: () => settings()
 };
 function emplForm() {
   const l = Store.emplacements(); const v = {};
   const fl = []; for (let i = 0; i < 3; i++) { const e = l[i] || {}; v['l' + i] = e.label || ''; v['p' + i] = e.path || ''; v['d' + i] = e.drive || 'me'; v['m' + i] = (e.matieres || []).join(', ');
     fl.push({ html: `<h3 style="margin:${i ? 14 : 0}px 0 6px">Emplacement ${i + 1}${i ? ' (facultatif)' : ' (par défaut)'}</h3>` }, { n: 'l' + i, l: 'Nom', w: 'h', ph: 'Ex. Droit du travail' }, { n: 'd' + i, l: 'Où', t: 'select', o: [['me', 'Mon OneDrive'], ['site', 'SharePoint du cabinet']], w: 'h' }, { n: 'p' + i, l: 'Chemin du dossier', ph: 'Ex. BARRERE/Droit du travail/Dossiers' }, { n: 'm' + i, l: 'Choisi automatiquement pour les matières (facultatif)', ph: 'Ex. Responsabilité médicale' }); }
-  form('Où ranger mes nouveaux dossiers', [{ html: '<p class="muted sm" style="margin:0 0 10px">Réglage propre à chaque avocat. Le chemin part de la racine de votre OneDrive (ou de la bibliothèque SharePoint du cabinet). Chaque nouveau dossier y est créé au nom du client (« CLIENT c ADVERSAIRE » s’il y a un adversaire).</p>' }, ...fl], v, async f => {
+  form('Où ranger mes nouveaux dossiers', [{ html: '<p class="muted sm" style="margin:0 0 10px">Réglage propre à chaque avocat, identique sur tous ses appareils. Le chemin part de la racine de votre OneDrive (ou de la bibliothèque SharePoint du cabinet). Chaque nouveau dossier y est créé au nom du client (« CLIENT c ADVERSAIRE » s’il y a un adversaire).</p>' }, ...fl], v, async f => {
     const out = []; for (let i = 0; i < 3; i++) if (f['l' + i].trim() && f['p' + i].trim()) out.push({ label: f['l' + i].trim(), drive: f['d' + i], path: f['p' + i].trim().replace(/^\/+|\/+$/g, ''), matieres: f['m' + i].split(',').map(x => x.trim()).filter(Boolean) });
-    Store.setEmplacements(out.length ? out : null); toast('Emplacements enregistrés');
+    await Store.setEmplacements(out.length ? out : null); toast('Emplacements enregistrés');
+  });
+}
+function modPathForm() {
+  const c = Store.modeles.conf();
+  form('Où sont rangés les modèles', [{ html: '<p class="muted sm" style="margin:0 0 10px">Réglage commun au cabinet. Les modèles (.docx sur papier à en-tête) seront cherchés dans ce dossier, créé s’il n’existe pas.</p>' },
+    { n: 'drive', l: 'Où', t: 'select', o: [['site', 'SharePoint du cabinet'], ['me', 'Mon OneDrive']], w: 'h' }, { n: 'path', l: 'Chemin du dossier', req: true, ph: 'Ex. General/Dossiers communs/_Modèles' }], c, async f => {
+    await Store.modeles.set({ drive: f.drive, path: f.path.trim().replace(/^\/+|\/+$/g, '') }); A.mod.items = null; toast('Emplacement des modèles enregistré'); render();
   });
 }
 function settings() {
   openModal(`<div class="mh"><h2>Paramètres</h2><button type="button" class="x" data-close aria-label="Fermer">×</button></div>
-  <div class="pb"><dl class="kv"><dt>Connecté</dt><dd>${esc(S.me.name)}<div class="muted sm">${esc(S.me.mail)}</div></dd><dt>Mode</dt><dd>${Store.DEMO ? 'Démonstration (données fictives)' : 'Microsoft 365'}</dd><dt>Nouveaux dossiers</dt><dd>${Store.emplacements().map(e => `<div>${esc(e.label)} <span class="muted sm">— ${e.drive === 'me' ? 'mon OneDrive' : 'SharePoint'} › ${esc(e.path)}</span></div>`).join('')}<button type="button" class="lnk" id="st-emp">Modifier</button></dd><dt>Modèles et données</dt><dd>SharePoint du cabinet<div class="muted sm">${esc(Store.CFG.rootPath)}</div></dd><dt>Données à jour</dt><dd>${esc(S.loadedAt ? fmtDT(S.loadedAt) : '—')}</dd></dl>
+  <div class="pb"><dl class="kv"><dt>Connecté</dt><dd>${esc(S.me.name)}<div class="muted sm">${esc(S.me.mail)}</div></dd><dt>Mode</dt><dd>${Store.DEMO ? 'Démonstration (données fictives)' : 'Microsoft 365'}</dd><dt>Nouveaux dossiers</dt><dd>${Store.emplacements().map(e => `<div>${esc(e.label)} <span class="muted sm">— ${e.drive === 'me' ? 'mon OneDrive' : 'SharePoint'} › ${esc(e.path)}</span></div>`).join('')}<button type="button" class="lnk" id="st-emp">Modifier</button></dd><dt>Modèles de courrier</dt><dd>${esc(Store.modeles.lieu())} › ${esc(Store.modeles.path())}<br><button type="button" class="lnk" id="st-mod">Modifier</button></dd><dt>Données communes</dt><dd>SharePoint du cabinet</dd><dt>Données à jour</dt><dd>${esc(S.loadedAt ? fmtDT(S.loadedAt) : '—')}</dd></dl>
   <h3 style="margin:18px 0 8px">Avocats du cabinet</h3><p class="muted sm" style="margin:0 0 8px">Ajoutez votre associé comme contact de catégorie « Avocat du cabinet », avec son adresse e-mail : il apparaîtra comme responsable possible.</p>
   <div class="acts">${Store.avocats().map(([m, n]) => `<span class="pill">${esc(n)}</span>`).join('')}</div>
   <h3 style="margin:18px 0 8px">Claude</h3><p class="muted sm" style="margin:0 0 8px">${Store.claudeKey.has() ? 'Connecté sur cet appareil.' : 'Non connecté sur cet appareil.'} Utilisé pour rédiger et pour proposer un dossier aux mails non reconnus.</p><div class="acts"><button type="button" class="xs" id="st-ck">${Store.claudeKey.has() ? 'Changer la clé' : 'Connecter Claude'}</button></div>
@@ -635,6 +643,7 @@ function settings() {
   $('#st-tk').onclick = () => { closeModal(); timingKeyForm(); };
   $('#st-ck').onclick = () => { closeModal(); claudeKeyForm(); };
   $('#st-emp').onclick = () => { closeModal(); emplForm(); };
+  $('#st-mod').onclick = () => { closeModal(); modPathForm(); };
   $('#st-tm').onclick = () => { closeModal(); timingMap(); };
   $('#st-chk').onclick = () => { closeModal(); try { localStorage.removeItem('cab-site'); } catch (_) { } run(async () => { await Store.init(false, m => toast(m, true)); }, 'Connexion SharePoint vérifiée'); };
 }

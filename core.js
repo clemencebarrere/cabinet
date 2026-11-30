@@ -9,7 +9,7 @@ const GRAPH = 'https://graph.microsoft.com/v1.0';
 const MSAL_ESM = 'https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.27.0/+esm';
 const MSAL_UMD = 'https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.27.0/lib/msal-browser.min.js';
 const SCOPES = ['User.Read', 'Mail.ReadWrite', 'Calendars.ReadWrite', 'Files.ReadWrite.All', 'Sites.Manage.All'];
-const LISTS = { contacts: 'Cabinet - Contacts', dossiers: 'Cabinet - Dossiers', evenements: 'Cabinet - Evenements', temps: 'Cabinet - Temps', mails: 'Cabinet - Mails' };
+const LISTS = { contacts: 'Cabinet - Contacts', dossiers: 'Cabinet - Dossiers', evenements: 'Cabinet - Evenements', temps: 'Cabinet - Temps', mails: 'Cabinet - Mails', reglages: 'Cabinet - Reglages' };
 const KINDS = Object.keys(LISTS);
 const TIROIRS = ['01 Correspondance', '02 Pièces', '03 Procédure', '04 Facturation'];
 const MATIERES = ['Droit du travail – salarié', 'Droit du travail – employeur', 'Prud’hommes', 'Responsabilité médicale', 'Sécurité sociale', 'Contentieux commercial', 'Droit des sociétés', 'Baux', 'Droit de la famille', 'Pénal', 'Conseil', 'Autre'];
@@ -218,7 +218,7 @@ const listeners = new Set();
 const S = { mode: DEMO ? 'demo' : 'graph', me: null, data: { contacts: [], dossiers: [], evenements: [], temps: [], mails: [] }, ready: false, loadedAt: null };
 const notify = () => listeners.forEach(f => { try { f(); } catch (e) { console.error(e); } });
 let site = null; // {siteId, driveId, rootId, lists:{kind:listId}}
-const titleOf = (k, o) => k === 'contacts' ? o.nom : k === 'dossiers' ? (o.ref + ' ' + o.titre) : k === 'evenements' ? (o.date + ' ' + o.type + ' ' + (o.libelle || '')) : k === 'temps' ? (o.date + ' ' + (o.description || '')) : (o.date + ' ' + (o.subject || ''));
+const titleOf = (k, o) => k === 'reglages' ? o.cle : k === 'contacts' ? o.nom : k === 'dossiers' ? (o.ref + ' ' + o.titre) : k === 'evenements' ? (o.date + ' ' + o.type + ' ' + (o.libelle || '')) : k === 'temps' ? (o.date + ' ' + (o.description || '')) : (o.date + ' ' + (o.subject || ''));
 
 async function ensureChild(parentId, name, driveId) {
   const dv = driveId || site.driveId;
@@ -236,7 +236,7 @@ const refOf = r => typeof r === 'string' ? { id: r, driveId: site && site.driveI
 async function setup(progress) {
   progress = progress || (() => { });
   const cached = (() => { try { return JSON.parse(localStorage.getItem('cab-site') || 'null'); } catch (_) { return null; } })();
-  if (cached && cached.siteUrl === CFG.siteUrl && cached.rootPath === CFG.rootPath && cached.v === 2) { site = cached; return site; }
+  if (cached && cached.siteUrl === CFG.siteUrl && cached.rootPath === CFG.rootPath && cached.v === 3) { site = cached; return site; }
   const u = new URL(CFG.siteUrl);
   progress('Connexion au site SharePoint…');
   const st = await g(`/sites/${u.hostname}:${u.pathname.replace(/\/$/, '')}`);
@@ -255,7 +255,7 @@ async function setup(progress) {
     if (!l) l = await g(`/sites/${st.id}/lists`, { method: 'POST', body: { displayName: LISTS[k], columns: [{ name: 'Data', text: { allowMultipleLines: true, linesForEditing: 6 } }], list: { template: 'genericList', hidden: false } } });
     site.lists[k] = l.id;
   }
-  Object.assign(site, { siteUrl: CFG.siteUrl, rootPath: CFG.rootPath, v: 2 });
+  Object.assign(site, { siteUrl: CFG.siteUrl, rootPath: CFG.rootPath, v: 3 });
   try { localStorage.setItem('cab-site', JSON.stringify(site)); } catch (_) { }
   return site;
 }
@@ -315,7 +315,7 @@ function demoData() {
   return { contacts: c, dossiers: d, evenements: e, temps: tp, mails: ml, inbox };
 }
 let demo = null; const demoFiles = [];
-function demoLoad() { demo = demoData(); for (const k of KINDS) S.data[k] = demo[k]; }
+function demoLoad() { demo = demoData(); for (const k of KINDS) S.data[k] = demo[k] || []; }
 
 /* ---------------- API commune ---------------- */
 const Store = {
@@ -577,13 +577,17 @@ const EMPL_DEFAUT = {
     { label: 'Responsabilité médicale', drive: 'me', path: 'BARRERE/Responsabilité médicale', matieres: ['Responsabilité médicale'] }
   ]
 };
+/* Réglages gardés dans la liste SharePoint « Cabinet - Reglages » : identiques sur tous les appareils */
+Store.reglage = cle => (S.data.reglages || []).find(r => r.cle === cle);
+Store.setReglage = async (cle, valeur) => { const r = Store.reglage(cle); if (valeur == null) { if (r) await Store.remove('reglages', r.id); return; } await Store.save('reglages', Object.assign({}, r || {}, { cle, valeur })); };
 Store.emplacements = function () {
+  const r = S.me && Store.reglage('emplacements:' + S.me.mail); if (r && Array.isArray(r.valeur) && r.valeur.length) return r.valeur;
   try { const o = JSON.parse(localStorage.getItem('cab-empl-' + userKey()) || 'null'); if (Array.isArray(o) && o.length) return o; } catch (_) { }
   const conf = Object.assign({}, EMPL_DEFAUT, CFG.emplacements || {});
   const mine = S.me && conf[S.me.mail];
   return mine && mine.length ? mine : [{ label: 'Dossiers communs (SharePoint du cabinet)', drive: 'site', path: CFG.rootPath }];
 };
-Store.setEmplacements = list => { try { if (list) localStorage.setItem('cab-empl-' + userKey(), JSON.stringify(list)); else localStorage.removeItem('cab-empl-' + userKey()); } catch (_) { } };
+Store.setEmplacements = async list => { try { localStorage.removeItem('cab-empl-' + userKey()); } catch (_) { } if (DEMO) { if (list) localStorage.setItem('cab-empl-' + userKey(), JSON.stringify(list)); return; } await Store.setReglage('emplacements:' + S.me.mail, list && list.length ? list : null); };
 Store.emplacementPour = function (matiere) { const l = Store.emplacements(); return l.find(e => (e.matieres || []).includes(matiere)) || l[0]; };
 Store.importSources = () => CFG.imports || [...Store.emplacements().filter(e => e.drive === 'me').map(e => ({ label: e.label + ' — mon OneDrive', drive: 'me', path: e.path })), { label: 'Dossiers communs (SharePoint du cabinet)', drive: 'site', path: CFG.rootPath }];
 Store.importList = async function (src) {
@@ -626,8 +630,11 @@ Store.outlookDraft = async function ({ subject, body, to }) {
 /* ---------------- modèles Word (.docx) ---------------- */
 let modelesRef = null;
 Store.modeles = {
-  path: () => CFG.modelesPath || (CFG.rootPath + '/_Modèles'),
-  async folder() { if (DEMO) return { id: 'modeles', driveId: '' }; if (!modelesRef) modelesRef = { id: await ensurePath(site.driveId, Store.modeles.path()), driveId: site.driveId }; return modelesRef; },
+  conf() { const r = Store.reglage('modeles'); return r && r.valeur && r.valeur.path ? r.valeur : { drive: 'site', path: CFG.modelesPath || (CFG.rootPath + '/_Modèles') }; },
+  path: () => Store.modeles.conf().path,
+  lieu: () => Store.modeles.conf().drive === 'me' ? 'votre OneDrive' : 'le SharePoint du cabinet',
+  async set(c) { modelesRef = null; await Store.setReglage('modeles', c && c.path ? c : null); },
+  async folder() { if (DEMO) return { id: 'modeles', driveId: '' }; const c = Store.modeles.conf(), k = c.drive + '|' + c.path; if (!modelesRef || modelesRef.k !== k) { const dv = c.drive === 'me' ? await myDriveId() : site.driveId; modelesRef = { id: await ensurePath(dv, c.path), driveId: dv, k }; } return modelesRef; },
   async list() {
     if (DEMO) { const own = demoFiles.filter(x => x.ref === 'modeles'); return [{ id: 'demo-modele', name: 'Courrier MontJoie – papier à en-tête.docx', size: 14000, date: today() + 'T09:00:00Z', demo: true }, ...own]; }
     return (await Store.children(await Store.modeles.folder())).filter(x => !x.isFolder && /\.docx$/i.test(x.name));
