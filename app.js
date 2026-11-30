@@ -840,4 +840,8 @@ function loginScreen(msg) {
     start();
   } catch (e) { console.error(e); loginScreen(errMsg(e)); }
 })();
+/* mise à jour automatique : recharge la dernière version publiée */
+const APP_V = '10';
+const majCheck = () => fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => { if (j && j.v && String(j.v) !== APP_V && !document.querySelector('.ov.on')) location.replace(location.pathname + '?v=' + j.v + location.hash); }).catch(() => { });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) majCheck(); }); setTimeout(majCheck, 4000); setInterval(majCheck, 30 * 60000);
 })();
