@@ -496,7 +496,8 @@ const Store = {
       } catch (e) { atts.push({ name: a.name, size: a.size, error: true }); }
     }
     const text = m.body && m.body.contentType === 'html' ? htmlToText(m.body.content) : String(m.body && m.body.content || '');
-    const rec = await Store.save('mails', { dossierId: d.id, msgId, subject: m.subject || '(sans objet)', from: { name: fromA.name || '', address: fromA.address || '' }, to, date: dt, sens, excerpt: newPart(text).slice(0, 1500), fileId: mf.id, url: mf.webUrl, webLink: m.webLink, attachments: atts, par: S.me.mail, at: now });
+    let tagged = false; try { await Store.marquer(id, atts.some(a => !a.error)); tagged = true; } catch (e) { console.warn('catégorie Outlook', e); }
+    const rec = await Store.save('mails', { dossierId: d.id, msgId, subject: m.subject || '(sans objet)', from: { name: fromA.name || '', address: fromA.address || '' }, to, date: dt, sens, excerpt: newPart(text).slice(0, 1500), fileId: mf.id, url: mf.webUrl, webLink: m.webLink, attachments: atts, par: S.me.mail, at: now, tagged });
     const dates = [];
     if (opts.dates) for (const x of detectDates(newPart(text))) {
       if (S.data.evenements.some(e => e.dossierId === d.id && e.date === x.date)) continue;
@@ -621,6 +622,35 @@ Store.supprimer = async it => g(`/drives/${it.driveId || site.driveId}/items/${i
 Store.nouveauDossier = async (parent, name) => ensureChild(parent.id, safeName(name), parent.driveId || site.driveId);
 Store.lienOffice = it => { const m = /\.(docx?|dotx?|rtf|odt)$/i.test(it.name) ? 'ms-word' : /\.(xlsx?|xlsm|csv|ods)$/i.test(it.name) ? 'ms-excel' : /\.(pptx?|ppsx?|odp)$/i.test(it.name) ? 'ms-powerpoint' : null; return m && it.url ? m + ':ofe|u|' + it.url : null; };
 Store.previewUrl = async item => (await g(`/drives/${item.driveId || site.driveId}/items/${item.id}/preview`, { method: 'POST', body: {} })).getUrl;
+/* Catégories Outlook posées sur les mails classés : visibles dans la liste des messages d'Outlook (Mac, web, iPhone) */
+const CAT_OK = 'Classé dans un dossier', CAT_PJ = 'PJ enregistrées';
+let catsOk = false;
+async function categoriesMaitres() {
+  if (catsOk) return; catsOk = true;
+  try { const ex = ((await g('/me/outlook/masterCategories')).value || []).map(c => c.displayName);
+    if (!ex.includes(CAT_OK)) await g('/me/outlook/masterCategories', { method: 'POST', body: { displayName: CAT_OK, color: 'preset4' } });
+    if (!ex.includes(CAT_PJ)) await g('/me/outlook/masterCategories', { method: 'POST', body: { displayName: CAT_PJ, color: 'preset7' } });
+  } catch (_) { /* sans droit sur la liste des catégories : la catégorie reste posée sur le mail */ }
+}
+Store.marquer = async function (msgGraphId, avecPJ) {
+  if (DEMO) return; await categoriesMaitres();
+  const m = await g(`/me/messages/${encodeURIComponent(msgGraphId)}?$select=categories`);
+  const cats = new Set(m.categories || []); cats.add(CAT_OK); if (avecPJ) cats.add(CAT_PJ);
+  await g(`/me/messages/${encodeURIComponent(msgGraphId)}`, { method: 'PATCH', body: { categories: [...cats] } });
+};
+/* pose la catégorie sur les mails déjà classés auparavant (une fois, en arrière-plan) */
+Store.marquerAnciens = async function () {
+  if (DEMO || !S.me) return 0; let n = 0;
+  const todo = S.data.mails.filter(x => !x.tagged && x.par === S.me.mail && x.msgId && /^</.test(x.msgId)).slice(0, 40);
+  for (const x of todo) {
+    try {
+      const r = await g(`/me/messages?$filter=${encodeURIComponent(`internetMessageId eq '${x.msgId.replace(/'/g, "''")}'`)}&$select=id&$top=1`);
+      const it = (r.value || [])[0]; if (it) { await Store.marquer(it.id, (x.attachments || []).some(a => a.fileId)); n++; }
+      await Store.save('mails', Object.assign({}, x, { tagged: true }));
+    } catch (e) { console.warn(e); }
+  }
+  return n;
+};
 Store.reglage = cle => (S.data.reglages || []).find(r => r.cle === cle);
 Store.setReglage = async (cle, valeur) => { const r = Store.reglage(cle); if (valeur == null) { if (r) await Store.remove('reglages', r.id); return; } await Store.save('reglages', Object.assign({}, r || {}, { cle, valeur })); };
 Store.emplacements = function () {

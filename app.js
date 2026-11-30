@@ -811,6 +811,7 @@ function route() {
 }
 function start() {
   shell();
+  setTimeout(() => Store.marquerAnciens().catch(() => { }), 15000);
   document.addEventListener('click', e => {
     const go = e.target.closest('[data-go]'); const a = e.target.closest('[data-a]');
     const inner = e.target.closest('a[href],input,select,textarea,label');
@@ -863,7 +864,7 @@ function loginScreen(msg) {
   } catch (e) { console.error(e); loginScreen(errMsg(e)); }
 })();
 /* mise à jour automatique : recharge la dernière version publiée */
-const APP_V = '11';
+const APP_V = '12';
 const majCheck = () => fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => { if (j && j.v && String(j.v) !== APP_V && !document.querySelector('.ov.on')) location.replace(location.pathname + '?v=' + j.v + location.hash); }).catch(() => { });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) majCheck(); }); setTimeout(majCheck, 4000); setInterval(majCheck, 30 * 60000);
 })();
