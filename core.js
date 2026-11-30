@@ -651,6 +651,56 @@ Store.marquerAnciens = async function () {
   }
   return n;
 };
+/* Bibliothèque d'actes : recherche plein texte (titre + contenu) via la recherche Microsoft 365 */
+let biblioRef = null;
+Store.biblio = {
+  conf() { const r = S.me && Store.reglage('bibliotheque:' + S.me.mail); return r && r.valeur && r.valeur.path ? r.valeur : { drive: 'me', path: 'BARRERE/Modèles d’actes' }; },
+  async set(c) { biblioRef = null; await Store.setReglage('bibliotheque:' + S.me.mail, c && c.path ? c : null); },
+  lieu() { return Store.biblio.conf().drive === 'me' ? 'votre OneDrive' : 'le SharePoint du cabinet'; },
+  async folder() {
+    const c = Store.biblio.conf(), k = c.drive + '|' + c.path;
+    if (!biblioRef || biblioRef.k !== k) { const dv = c.drive === 'me' ? await myDriveId() : site.driveId; const id = await ensurePath(dv, c.path); const it = await g(`/drives/${dv}/items/${id}?$select=id,webUrl`); biblioRef = { id, driveId: dv, url: it.webUrl, k }; }
+    return biblioRef;
+  },
+  async racines(scope) {
+    if (scope !== 'dossiers') return [await Store.biblio.folder()];
+    const out = [];
+    for (const e of Store.emplacements()) { try { const dv = e.drive === 'me' ? await myDriveId() : site.driveId; const id = await ensurePath(dv, e.path); const it = await g(`/drives/${dv}/items/${id}?$select=id,webUrl`); out.push({ id, driveId: dv, url: it.webUrl }); } catch (_) { } }
+    return out;
+  },
+  async search(q, scope) {
+    if (DEMO) return [];
+    const roots = await Store.biblio.racines(scope); if (!roots.length) return [];
+    const map = r => ({ id: r.id, name: r.name, url: r.webUrl, driveId: (r.parentReference || {}).driveId, date: r.lastModifiedDateTime, size: r.size, isFolder: !!r.folder });
+    try {
+      const paths = roots.map(r => `path:"${decodeURIComponent(r.url)}"`).join(' OR ');
+      const res = await g('/search/query', { method: 'POST', body: { requests: [{ entityTypes: ['driveItem'], query: { queryString: `${q} (${paths})` }, from: 0, size: 50 }] } });
+      const hits = (((res.value || [])[0] || {}).hitsContainers || [])[0]; const list = (hits && hits.hits) || [];
+      return list.map(h => Object.assign(map(h.resource || {}), { extrait: h.summary || '' })).filter(x => x.id && !x.isFolder);
+    } catch (e) {
+      console.warn('recherche Microsoft 365 indisponible, recherche simple', e);
+      const out = [];
+      for (const r of roots) { const res = await g(`/drives/${r.driveId}/items/${r.id}/search(q='${encodeURIComponent(q.replace(/'/g, "''"))}')?$top=50`); for (const x of res.value || []) if (!x.folder) out.push(Object.assign(map(x), { driveId: r.driveId })); }
+      return out;
+    }
+  },
+  async copier(it, dest, name) { return g(`/drives/${it.driveId}/items/${it.id}/copy?@microsoft.graph.conflictBehavior=rename`, { method: 'POST', body: { parentReference: { driveId: dest.driveId || site.driveId, id: dest.id }, name: name || it.name } }); }
+};
+/* Recherche dans tout Microsoft 365 : fichiers (OneDrive + SharePoint) et mails */
+Store.recherche = {
+  async fichiers(q, size) {
+    if (DEMO) return [];
+    const res = await g('/search/query', { method: 'POST', body: { requests: [{ entityTypes: ['driveItem'], query: { queryString: q }, from: 0, size: size || 25 }] } });
+    const c = (((res.value || [])[0] || {}).hitsContainers || [])[0];
+    return ((c && c.hits) || []).map(h => { const r = h.resource || {}; return { type: 'fichier', id: r.id, name: r.name, url: r.webUrl, driveId: (r.parentReference || {}).driveId, date: r.lastModifiedDateTime, isFolder: !!r.folder, extrait: h.summary || '' }; }).filter(x => x.id && !x.isFolder);
+  },
+  async mails(q, size) {
+    if (DEMO) return [];
+    const res = await g('/search/query', { method: 'POST', body: { requests: [{ entityTypes: ['message'], query: { queryString: q }, from: 0, size: size || 25 }] } });
+    const c = (((res.value || [])[0] || {}).hitsContainers || [])[0];
+    return ((c && c.hits) || []).map(h => { const r = h.resource || {}; const f = (r.from || r.sender || {}).emailAddress || {}; return { type: 'mail', id: r.id, subject: r.subject || '(sans objet)', name: r.subject || '(sans objet)', from: f.name || f.address || '', date: r.sentDateTime || r.receivedDateTime, webLink: r.webLink, extrait: h.summary || r.bodyPreview || '' }; }).filter(x => x.id);
+  }
+};
 Store.reglage = cle => (S.data.reglages || []).find(r => r.cle === cle);
 Store.setReglage = async (cle, valeur) => { const r = Store.reglage(cle); if (valeur == null) { if (r) await Store.remove('reglages', r.id); return; } await Store.save('reglages', Object.assign({}, r || {}, { cle, valeur })); };
 Store.emplacements = function () {
