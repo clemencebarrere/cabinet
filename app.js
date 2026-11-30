@@ -70,9 +70,24 @@ function dossierForm(d, preset, then) {
     const s = await Store.save('dossiers', Object.assign({}, d, f, em ? { emplacement: em } : {}, { titre: f.titre.trim(), taux: f.taux === '' ? '' : +f.taux, forfait: f.forfait === '' ? '' : +f.forfait, lastActivity: d.lastActivity || new Date().toISOString(), intervenants: d.intervenants || [] }));
     if (isNew && !Store.DEMO) run(() => Store.folder(s));
     if (then) setTimeout(() => then(s), 30); else if (isNew) location.hash = 'd-' + s.id;
-  }, { extra: '<button type="button" id="newcl" class="lnk">+ Nouveau client</button>' });
+  }, { extra: '<button type="button" id="newcl" class="lnk">+ Nouveau client</button>' + (isNew ? '' : '<button type="button" id="deldos" class="dan" style="margin-left:8px">Supprimer le dossier</button>') });
+  if (!isNew) $('#deldos').onclick = () => { closeModal(); delDossier(d); };
   { const ms = document.querySelector('[name="matiere"]'), es = document.querySelector('[name="empl"]'); if (ms && es) ms.addEventListener('change', () => { const e = Store.emplacementPour(ms.value); const i = Store.emplacements().indexOf(e); if (i >= 0) es.value = String(i); }); }
   $('#newcl').onclick = () => { closeModal(); contactForm(null, c => dossierForm(null, Object.assign({}, preset, { clientId: c.id }), then), preset && preset.client); };
+}
+function delDossier(d) {
+  const n = k => L(k).filter(x => x.dossierId === d.id).length, f = d.folder || {};
+  const lieu = f.url && /my\.sharepoint/.test(f.url) ? 'OneDrive' : 'SharePoint';
+  openModal(`<form><div class="mh"><h2>Supprimer le dossier ${esc(d.ref)}</h2><button type="button" class="x" data-close aria-label="Fermer">×</button></div><div class="pb">
+  <p><b>${esc((clientOf(d) || {}).nom || '')}</b> — ${esc(d.titre)}</p>
+  <p class="muted sm">Le dossier disparaît de l’application, avec ses ${n('evenements')} date(s), ${n('temps')} saisie(s) de temps et ${n('mails')} mail(s) classé(s). Les mails restent dans Outlook et les rendez-vous déjà placés dans votre agenda Outlook n’en sont pas retirés.</p>
+  ${f.id ? `<label class="chk"><input type="checkbox" name="corb"> Mettre aussi le dossier ${esc(lieu)}${f.nom ? ' « ' + esc(f.nom) + ' »' : ''} et tout son contenu à la corbeille</label><p class="muted sm" style="margin:4px 0 0 26px">Sinon, les fichiers restent dans ${esc(lieu)}. La corbeille se récupère pendant 93 jours.</p>` : ''}
+  <p class="muted sm">Pour simplement le ranger, préférez « État : Clos » ou « Archivé » dans Modifier.</p></div>
+  <div class="mf"><span class="sp"></span><button type="button" data-close>Annuler</button><button class="pri dan" type="submit">Supprimer définitivement</button></div></form>`, async (fd, form) => {
+    const corb = !!(form && form.elements.corb && form.elements.corb.checked);
+    await run(() => Store.removeDossier(d, corb), corb ? 'Dossier supprimé et mis à la corbeille ' + lieu : 'Dossier supprimé (fichiers conservés)');
+    location.hash = 'dossiers'; return true;
+  });
 }
 function evForm(e, did) {
   const isNew = !e; e = e || { dossierId: did || '', date: today(), type: 'Audience', statut: 'a_faire', responsable: (dos(did) || {}).responsable || S.me.mail };

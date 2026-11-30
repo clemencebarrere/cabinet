@@ -578,6 +578,12 @@ const EMPL_DEFAUT = {
   ]
 };
 /* Réglages gardés dans la liste SharePoint « Cabinet - Reglages » : identiques sur tous les appareils */
+/* Supprime un dossier de l'application (et ses dates, temps et mails classés). Les fichiers restent, sauf si corbeille = true : le dossier OneDrive/SharePoint part alors dans la corbeille (récupérable). */
+Store.removeDossier = async function (d, corbeille) {
+  if (corbeille && !DEMO && d.folder && d.folder.id) { try { await g(`/drives/${d.folder.driveId || site.driveId}/items/${d.folder.id}`, { method: 'DELETE' }); } catch (e) { if (e.status !== 404) throw e; } }
+  for (const k of ['evenements', 'temps', 'mails']) for (const x of (S.data[k] || []).filter(x => x.dossierId === d.id)) await Store.remove(k, x.id);
+  await Store.remove('dossiers', d.id);
+};
 Store.reglage = cle => (S.data.reglages || []).find(r => r.cle === cle);
 Store.setReglage = async (cle, valeur) => { const r = Store.reglage(cle); if (valeur == null) { if (r) await Store.remove('reglages', r.id); return; } await Store.save('reglages', Object.assign({}, r || {}, { cle, valeur })); };
 Store.emplacements = function () {
