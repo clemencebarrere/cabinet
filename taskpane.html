@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Classer dans un dossier</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+<style>
+body{background:var(--sf)}
+.pane{padding:12px 12px 90px;max-width:560px;margin:0 auto}
+.pt{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--rail);color:#fff;position:sticky;top:0;z-index:5;border-bottom:3px solid;border-image:var(--goldg) 1}
+.pt .logo{display:grid;width:30px;height:30px;font-size:12px;margin:0;border-radius:7px}
+.pt b{font-size:14px}
+.card{border:1px solid var(--ln);border-radius:10px;padding:10px 12px;margin-bottom:12px;background:var(--sf)}
+.opt{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;align-items:start;padding:10px 12px;border:1px solid var(--ln);border-radius:10px;margin-bottom:8px;cursor:pointer;background:var(--sf)}
+.opt input{width:18px;min-height:18px;margin-top:2px}
+.opt.on{border-color:var(--pri);background:var(--pri-bg)}
+.sec{font-size:12px;font-weight:650;color:var(--mu);margin:14px 0 6px;text-transform:uppercase;letter-spacing:.02em}
+.foot{position:fixed;left:0;right:0;bottom:0;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--sf);border-top:1px solid var(--ln);z-index:5}
+.foot button{width:100%;min-height:44px}
+.ok{background:var(--grn-bg);color:var(--grn);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-weight:550}
+.ok a{color:inherit}
+.res{max-height:240px;overflow:auto}
+</style>
+</head>
+<body>
+<div class="pt"><img src="icons/shield.png" alt="" style="width:26px;height:32px;object-fit:contain"><b>Classer dans un dossier</b></div>
+<div class="pane" id="pane"><p class="muted"><span class="spin"></span> Chargement…</p></div>
+<div class="foot" id="foot" hidden></div>
+<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<script src="config.js"></script>
+<script src="core.js"></script>
+<script src="taskpane.js"></script>
+</body>
+</html>

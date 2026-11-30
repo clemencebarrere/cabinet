@@ -1,0 +1,11 @@
+DOSSIERS DU CABINET — paquet d'installation
+============================================
+Suivez le guide « Installer Dossiers du cabinet – guide pas à pas ».
+
+Fichiers à envoyer sur GitHub (étape 1) : TOUT le contenu de ce dossier.
+Fichier à compléter (étape 3)            : config.js
+Fichier pour Outlook (étape 4)           : outlook-manifest.xml (remplacer ADRESSE_APP)
+
+index.html / app.js   : l'application (Mac, iPhone)
+taskpane.html / .js   : le panneau « Classer » dans Outlook
+core.js               : connexion Microsoft 365, SharePoint, classement des mails
