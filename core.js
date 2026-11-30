@@ -607,6 +607,12 @@ Store.ouvrirFinder = async ref => lancerRaccourci('finder', await Store.cheminLo
 /* ouvre la copie .eml d'un mail classé dans l'application Outlook du Mac */
 Store.ouvrirOutlook = async ref => lancerRaccourci('outlook', await Store.cheminLocal(ref));
 Store.mime = async id => g(`/me/messages/${encodeURIComponent(id)}/$value`);
+/* Gestion des fichiers (identique dans OneDrive / SharePoint) */
+Store.renommer = async (it, name) => g(`/drives/${it.driveId || site.driveId}/items/${it.id}`, { method: 'PATCH', body: { name: safeName(name) } });
+Store.deplacer = async (it, dest) => { if ((dest.driveId || site.driveId) !== (it.driveId || site.driveId)) throw new Error('Déplacement impossible entre deux espaces de stockage différents.'); return g(`/drives/${it.driveId || site.driveId}/items/${it.id}`, { method: 'PATCH', body: { parentReference: { id: dest.id } } }); };
+Store.supprimer = async it => g(`/drives/${it.driveId || site.driveId}/items/${it.id}`, { method: 'DELETE' });
+Store.nouveauDossier = async (parent, name) => ensureChild(parent.id, safeName(name), parent.driveId || site.driveId);
+Store.lienOffice = it => { const m = /\.(docx?|dotx?|rtf|odt)$/i.test(it.name) ? 'ms-word' : /\.(xlsx?|xlsm|csv|ods)$/i.test(it.name) ? 'ms-excel' : /\.(pptx?|ppsx?|odp)$/i.test(it.name) ? 'ms-powerpoint' : null; return m && it.url ? m + ':ofe|u|' + it.url : null; };
 Store.previewUrl = async item => (await g(`/drives/${item.driveId || site.driveId}/items/${item.id}/preview`, { method: 'POST', body: {} })).getUrl;
 Store.reglage = cle => (S.data.reglages || []).find(r => r.cle === cle);
 Store.setReglage = async (cle, valeur) => { const r = Store.reglage(cle); if (valeur == null) { if (r) await Store.remove('reglages', r.id); return; } await Store.save('reglages', Object.assign({}, r || {}, { cle, valeur })); };
@@ -756,8 +762,8 @@ function mapMsg(m) {
 
 /* Choix du sous-dossier où ranger un mail (application et panneau Outlook).
    host : élément où afficher ; d : dossier ; onChange(ref|null) : null = emplacement par défaut */
-function destPicker(host, d, onChange) {
-  const key = 'cab-dest-' + d.id;
+function destPicker(host, d, onChange, o) {
+  o = o || {}; const key = (o.key || 'cab-dest-') + d.id;
   let stack = []; try { stack = JSON.parse(localStorage.getItem(key) || '[]') || []; } catch (_) { }
   let items = null, err = null, root = null;
   const cur = () => stack.length ? stack[stack.length - 1] : root;
@@ -767,9 +773,9 @@ function destPicker(host, d, onChange) {
     host.innerHTML = `<div class="dp"><div class="dp-path">📂 ${path.map(esc).join(' › ')}</div>
       <div class="dp-acts">${stack.length ? '<button type="button" class="xs" data-dp="up">← Remonter</button>' : ''}<button type="button" class="xs" data-dp="new">+ Nouveau sous-dossier</button></div>
       <div class="dp-list">${err ? `<div class="sm" style="color:var(--red)">${esc(err)}</div>` : items === null ? '<div class="sm muted"><span class="spin"></span> Lecture des sous-dossiers…</div>' : items.length ? items.map((x, i) => `<button type="button" class="dp-it" data-dp="in" data-i="${i}">📁 ${esc(x.name)} <span class="muted">›</span></button>`).join('') : '<div class="sm muted">Aucun sous-dossier ici.</div>'}</div>
-      <div class="sm muted" style="margin-top:4px">Le mail${''} et ses pièces jointes seront rangés dans « ${esc(path[path.length - 1])} ».</div></div>`;
+      <div class="sm muted" style="margin-top:4px">${esc(o.label || 'Le mail et ses pièces jointes seront rangés dans')} « ${esc(path[path.length - 1])} ».</div></div>`;
   };
-  const load = async () => { items = null; err = null; draw(); try { if (!root) { const f = await Store.folder(d); root = f.imported ? { id: f.id, driveId: f.driveId, name: f.nom } : { id: f.id, driveId: f.driveId || (site && site.driveId), name: d.ref }; } items = (await Store.children(cur())).filter(x => x.isFolder).sort((a, b) => a.name.localeCompare(b.name, 'fr')); } catch (e) { err = errMsg(e); } draw(); };
+  const load = async () => { items = null; err = null; draw(); try { if (!root) { const f = await Store.folder(d); root = f.imported ? { id: f.id, driveId: f.driveId, name: f.nom } : { id: f.id, driveId: f.driveId || (site && site.driveId), name: d.ref }; } items = (await Store.children(cur())).filter(x => x.isFolder && !(o.exclude && o.exclude === x.id)).sort((a, b) => a.name.localeCompare(b.name, 'fr')); } catch (e) { err = errMsg(e); } draw(); };
   host.onclick = async e => {
     const b = e.target.closest('[data-dp]'); if (!b) return; e.preventDefault();
     if (b.dataset.dp === 'in') { const x = items[+b.dataset.i]; stack.push({ id: x.id, driveId: x.driveId, name: x.name }); emit(); load(); }

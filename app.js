@@ -499,8 +499,8 @@ function vDossier() {
     body = `<div class="ph"><h2>Documents${f.imported ? ` <span class="pill b">${f.cree ? esc(f.emplacement || 'OneDrive') : 'Dossier repris'} : ${esc(f.nom || '')}</span>` : ''}</h2>${safeUrl(f.url) ? `<a class="btn xs" href="${esc(f.url)}" target="_blank" rel="noopener">${ic('ext')}Ouvrir dans ${f.imported && /my\.sharepoint/.test(f.url) ? 'OneDrive' : 'SharePoint'}</a>` : ''}</div>
     <div class="tir">${tirs.map(([t, l]) => `<button aria-pressed="${A.tir === t}" data-a="tir" data-t="${esc(t)}">${ic('dossiers')}<span>${esc(l)}</span></button>`).join('')}</div>
     <div class="drop" id="drop"><span>Déposez des fichiers ici pour les ranger dans « ${esc((tirs.find(x => x[0] === A.tir) || [, ''])[1])} »</span><label class="btn xs">Choisir des fichiers<input id="up" type="file" multiple hidden></label></div>
-    ${stk.length || isMac() ? `<div class="bar" style="margin:0 0 6px">${stk.length ? `<button class="xs" data-a="sub-up">← Retour</button><span class="muted sm">${stk.map(x => esc(x.name)).join(' › ')}</span>` : ''}<span class="sp" style="flex:1"></span>${isMac() ? '<button class="xs" data-a="finder">Afficher dans le Finder</button>' : ''}</div>` : ''}
-    ${!cur || cur.loading ? '<div class="empty"><span class="spin"></span></div>' : cur.err ? `<div class="empty">${esc(cur.err)} <button class="xs" data-a="tir" data-t="${esc(A.tir)}">Réessayer</button></div>` : cur.items.length ? cur.items.map((x, i) => `<div class="li cl" data-a="${x.isFolder ? 'sub-in' : 'view'}" data-i="${i}"><div><div class="t1">${x.isFolder ? '📁 ' : ''}${esc(x.name)}</div><div class="muted sm">${esc(fmtDT(x.date))}${x.size && !x.isFolder ? ' · ' + size(x.size) : ''}</div></div><div class="ra">${x.isFolder ? '<span class="muted">›</span>' : `<button class="xs" data-a="view" data-i="${i}">Voir</button>`}</div></div>`).join('') : `<div class="empty">${cur.none ? 'Ce tiroir sera créé au premier document rangé.' : 'Ce tiroir est vide.'}</div>`}`;
+    ${!Store.DEMO ? `<div class="bar" style="margin:0 0 6px">${stk.length ? `<button class="xs" data-a="sub-up">← Retour</button><span class="muted sm">${stk.map(x => esc(x.name)).join(' › ')}</span>` : ''}<span class="sp" style="flex:1"></span><button class="xs" data-a="f-newdir">+ Nouveau sous-dossier</button>${isMac() ? '<button class="xs" data-a="finder">Afficher dans le Finder</button>' : ''}</div>` : ''}
+    ${!cur || cur.loading ? '<div class="empty"><span class="spin"></span></div>' : cur.err ? `<div class="empty">${esc(cur.err)} <button class="xs" data-a="tir" data-t="${esc(A.tir)}">Réessayer</button></div>` : cur.items.length ? cur.items.map((x, i) => `<div class="li cl" data-a="${x.isFolder ? 'sub-in' : 'view'}" data-i="${i}"><div><div class="t1">${x.isFolder ? '📁 ' : ''}${esc(x.name)}</div><div class="muted sm">${esc(fmtDT(x.date))}${x.size && !x.isFolder ? ' · ' + size(x.size) : ''}</div></div><div class="ra">${x.isFolder ? '' : `${Store.lienOffice(x) ? `<button class="xs" data-a="f-edit" data-i="${i}">Modifier</button>` : ''}<button class="xs" data-a="view" data-i="${i}">Voir</button>`}<button class="xs" data-a="f-menu" data-i="${i}" aria-label="Plus d’actions">⋯</button>${x.isFolder ? '<span class="muted">›</span>' : ''}</div></div>`).join('') : `<div class="empty">${cur.none ? 'Ce tiroir sera créé au premier document rangé.' : 'Ce tiroir est vide.'}</div>`}`;
     if (!cur) setTimeout(() => loadTir(d, A.tir), 0); }
   if (A.tab === 'agenda') body = `<div class="ph"><h2>Agenda du dossier</h2><button class="xs" data-a="new-ev" data-d="${esc(d.id)}">${ic('plus')}Événement</button></div>${mix(evs.filter(e => e.statut !== 'fait'), olItems().filter(o => o.d && o.d.id === d.id && o.date >= today()), false) || '<div class="empty">Aucun événement à venir.</div>'}${evs.some(e => e.statut === 'fait') ? `<div class="ph" style="border-top:1px solid var(--ln)"><h2 class="muted">Faits</h2></div>${evs.filter(e => e.statut === 'fait').sort((a, b) => evKey(b).localeCompare(evKey(a))).map(e => evRow(e)).join('')}` : ''}`;
   if (A.tab === 'temps') { const nf = tps.filter(x => !x.facture);
@@ -613,6 +613,31 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.g
 
 /* ---------- chargements ---------- */
 const mailRef = (m, fileId, name) => { const d = dos(m.dossierId) || {}; return { id: fileId, driveId: (d.folder && d.folder.driveId) || undefined, name: name || '' }; };
+const curItem = i => { const d = dos(A.did), cur = A.files[filesKey(d)]; return cur && cur.items[+i]; };
+const curFolder = async d => { const st = subOf(d); return st.length ? st[st.length - 1] : (await Store.tiroir(d, A.tir, true)); };
+const refreshFiles = () => { const d = dos(A.did); if (d) { delete A.files[filesKey(d)]; render(); } };
+function fileMenu(it) {
+  const off = !it.isFolder && Store.lienOffice(it);
+  openModal(`<div class="mh"><h2>${it.isFolder ? '📁 ' : ''}${esc(it.name)}</h2><button type="button" class="x" data-close aria-label="Fermer">×</button></div><div class="pb"><div class="fm">
+  ${off ? '<button type="button" id="fm-edit">✏️ Modifier dans ' + (/ms-word/.test(off) ? 'Word' : /ms-excel/.test(off) ? 'Excel' : 'PowerPoint') + '</button>' : ''}
+  <button type="button" id="fm-ren">Renommer</button><button type="button" id="fm-mv">Déplacer…</button>${isMac() ? '<button type="button" id="fm-fd">Afficher dans le Finder</button>' : ''}
+  <button type="button" id="fm-del" class="dan">Supprimer</button></div></div>`);
+  const m = document.getElementById('modal');
+  if (off) m.querySelector('#fm-edit').onclick = () => { closeModal(); location.href = off; };
+  m.querySelector('#fm-ren').onclick = () => { closeModal(); form('Renommer', [{ n: 'name', l: 'Nouveau nom', req: true }], { name: it.name }, async f => { await Store.renommer(it, f.name.trim()); toast('Renommé'); refreshFiles(); }); };
+  m.querySelector('#fm-mv').onclick = () => { closeModal(); moveForm(it); };
+  if (m.querySelector('#fm-fd')) m.querySelector('#fm-fd').onclick = () => { closeModal(); run(() => Store.ouvrirFinder(it)); };
+  m.querySelector('#fm-del').onclick = () => { closeModal(); confirmBox('Supprimer ' + (it.isFolder ? 'le sous-dossier' : 'le document'), `« ${it.name} »${it.isFolder ? ' et tout son contenu' : ''} part à la corbeille OneDrive (récupérable pendant 93 jours).`, 'Supprimer', async () => { await Store.supprimer(it); toast('Mis à la corbeille'); refreshFiles(); }); };
+}
+function moveForm(it) {
+  const d = dos(A.did); let dest = null;
+  openModal(`<form><div class="mh"><h2>Déplacer « ${esc(it.name)} »</h2><button type="button" class="x" data-close aria-label="Fermer">×</button></div><div class="pb"><div id="mvk"></div></div>
+  <div class="mf"><span class="sp"></span><button type="button" data-close>Annuler</button><button class="pri" type="submit">Déplacer ici</button></div></form>`, async () => {
+    const target = dest || await Store.tiroir(d, '__root', false); if (!target) throw new Error('Choisissez un emplacement.');
+    await Store.deplacer(it, target); toast('Déplacé'); refreshFiles(); return true;
+  });
+  destPicker(document.getElementById('mvk'), d, r => { dest = r; }, { key: 'cab-mv-', label: 'Sera déplacé dans', exclude: it.isFolder ? it.id : null });
+}
 const isMac = () => /Macintosh/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1) && !Store.DEMO;
 const subOf = d => (A.sub = A.sub || {})[d.id + '|' + A.tir] || [];
 const filesKey = d => { const st = subOf(d); return d.id + '|' + A.tir + (st.length ? '|' + st[st.length - 1].id : ''); };
@@ -676,6 +701,9 @@ const ACT = {
   tab: x => { A.tab = x.t; render(); }, toggle: x => { A.open[x.id] = !A.open[x.id]; render(); },
   tir: x => { A.tir = x.t; (A.sub = A.sub || {})[A.did + '|' + x.t] = []; delete A.files[A.did + '|' + x.t]; render(); },
   'sub-in': x => { const d = dos(A.did), cur = A.files[filesKey(d)], it = cur && cur.items[+x.i]; if (!it) return; const k = A.did + '|' + A.tir; (A.sub = A.sub || {})[k] = subOf(d).concat([{ id: it.id, driveId: it.driveId, name: it.name }]); delete A.files[filesKey(d)]; render(); },
+  'f-menu': x => { const it = curItem(x.i); if (it) fileMenu(it); },
+  'f-edit': x => { const it = curItem(x.i), l = it && Store.lienOffice(it); if (l) location.href = l; },
+  'f-newdir': () => { const d = dos(A.did); form('Nouveau sous-dossier', [{ n: 'name', l: 'Nom du sous-dossier', req: true }], {}, async f => { const p = await curFolder(d); await Store.nouveauDossier(p, f.name.trim()); toast('Sous-dossier créé'); refreshFiles(); }); },
   'sub-up': () => { const d = dos(A.did); A.sub[A.did + '|' + A.tir] = subOf(d).slice(0, -1); render(); },
   finder: () => run(async () => { const d = dos(A.did), st = subOf(d); const ref = st.length ? st[st.length - 1] : await Store.tiroir(d, A.tir, false) || await Store.tiroir(d, '__root', false); await Store.ouvrirFinder(ref); }),
   'mail-view': x => { const m = Store.get('mails', x.id); if (m) viewDoc(mailRef(m, m.fileId, (m.subject || 'mail') + '.eml')); },
