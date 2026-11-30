@@ -698,7 +698,7 @@ Store.recherche = {
     if (DEMO) return [];
     const res = await g('/search/query', { method: 'POST', body: { requests: [{ entityTypes: ['message'], query: { queryString: q }, from: 0, size: size || 25 }] } });
     const c = (((res.value || [])[0] || {}).hitsContainers || [])[0];
-    return ((c && c.hits) || []).map(h => { const r = h.resource || {}; const f = (r.from || r.sender || {}).emailAddress || {}; return { type: 'mail', id: r.id, subject: r.subject || '(sans objet)', name: r.subject || '(sans objet)', from: f.name || f.address || '', date: r.sentDateTime || r.receivedDateTime, webLink: r.webLink, extrait: h.summary || r.bodyPreview || '' }; }).filter(x => x.id);
+    return ((c && c.hits) || []).map(h => { const r = h.resource || {}; const f = (r.from || r.sender || {}).emailAddress || {}; return { type: 'mail', id: r.id || h.hitId, subject: r.subject || '(sans objet)', name: r.subject || '(sans objet)', from: f.name || f.address || '', date: r.sentDateTime || r.receivedDateTime, webLink: r.webLink, extrait: h.summary || r.bodyPreview || '' }; }).filter(x => x.id);
   }
 };
 Store.reglage = cle => (S.data.reglages || []).find(r => r.cle === cle);
