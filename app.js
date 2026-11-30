@@ -49,7 +49,7 @@ function contactForm(c, then, preset) {
   const del = $('#delc'); if (del) del.onclick = () => confirmBox('Supprimer ce contact ?', c.nom + ' sera supprimé de l’annuaire.', 'Supprimer', () => Store.remove('contacts', c.id));
 }
 function dossierForm(d, preset, then) {
-  const isNew = !d; d = d || Object.assign({ ref: Store.nextRef(), ouverture: today(), statut: 'ouvert', matiere: Store.MATIERES[0], responsable: S.me.mail, convention: 'Temps passé', taux: Store.CFG.tauxDefaut || 250 }, preset || {});
+  const isNew = !d; d = d || Object.assign({ ref: Store.nextRef(), ouverture: today(), statut: 'ouvert', matiere: Store.MATIERES[0], empl: '0', responsable: S.me.mail, convention: 'Temps passé', taux: Store.CFG.tauxDefaut || 250 }, preset || {});
   const clients = L('contacts').filter(c => c.categorie === 'Client').sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
   if (!clients.length) { toast('Créez d’abord la fiche du client.'); return contactForm(null, c => dossierForm(null, Object.assign({}, preset, { clientId: c.id }), then), preset && preset.client); }
   form(isNew ? 'Nouveau dossier' : 'Modifier le dossier', [
@@ -57,6 +57,7 @@ function dossierForm(d, preset, then) {
     { n: 'titre', l: 'Intitulé du dossier', req: true, ph: 'Ex. Contestation du licenciement' },
     { n: 'ref', l: 'Référence', w: 'h' }, { n: 'ouverture', l: 'Date d’ouverture', t: 'date', w: 'h' },
     { n: 'matiere', l: 'Matière', t: 'select', o: Store.MATIERES, w: 'h' },
+    ...(isNew && !Store.DEMO ? [{ n: 'empl', l: 'Ranger le dossier dans', t: 'select', o: Store.emplacements().map((e, i) => [String(i), e.label + (e.drive === 'me' ? ' (mon OneDrive)' : ' (SharePoint)')]), w: 'h' }] : []),
     { n: 'responsable', l: 'Avocat responsable', t: 'select', o: Store.avocats(), w: 'h' },
     { n: 'juridiction', l: 'Juridiction', w: 'h', ph: 'Ex. CPH de Paris' }, { n: 'rg', l: 'N° RG', w: 'h' },
     { n: 'convention', l: 'Convention d’honoraires', t: 'select', o: ['Temps passé', 'Forfait', 'Résultat', 'Aide juridictionnelle'], w: 'h' },
@@ -65,10 +66,12 @@ function dossierForm(d, preset, then) {
     { n: 'statut', l: 'État', t: 'select', o: [['ouvert', 'Ouvert'], ['clos', 'Clos'], ['archive', 'Archivé']], w: 'h' },
     { n: 'notes', l: 'Notes', t: 'textarea', rows: 3 }
   ], d, async f => {
-    const s = await Store.save('dossiers', Object.assign({}, d, f, { titre: f.titre.trim(), taux: f.taux === '' ? '' : +f.taux, forfait: f.forfait === '' ? '' : +f.forfait, lastActivity: d.lastActivity || new Date().toISOString(), intervenants: d.intervenants || [] }));
+    const emL = Store.emplacements(); const em = isNew ? (f.empl !== undefined && f.empl !== '0' ? emL[+f.empl] : null) || Store.emplacementPour(f.matiere) : d.emplacement; delete f.empl; delete d.empl;
+    const s = await Store.save('dossiers', Object.assign({}, d, f, em ? { emplacement: em } : {}, { titre: f.titre.trim(), taux: f.taux === '' ? '' : +f.taux, forfait: f.forfait === '' ? '' : +f.forfait, lastActivity: d.lastActivity || new Date().toISOString(), intervenants: d.intervenants || [] }));
     if (isNew && !Store.DEMO) run(() => Store.folder(s));
     if (then) setTimeout(() => then(s), 30); else if (isNew) location.hash = 'd-' + s.id;
   }, { extra: '<button type="button" id="newcl" class="lnk">+ Nouveau client</button>' });
+  { const ms = document.querySelector('[name="matiere"]'), es = document.querySelector('[name="empl"]'); if (ms && es) ms.addEventListener('change', () => { const e = Store.emplacementPour(ms.value); const i = Store.emplacements().indexOf(e); if (i >= 0) es.value = String(i); }); }
   $('#newcl').onclick = () => { closeModal(); contactForm(null, c => dossierForm(null, Object.assign({}, preset, { clientId: c.id }), then), preset && preset.client); };
 }
 function evForm(e, did) {
@@ -478,7 +481,7 @@ function vDossier() {
     ${[{ contactId: d.clientId, role: 'Client', fixed: true }, ...(d.intervenants || [])].map((i, k) => { const x = con(i.contactId) || { nom: 'Contact supprimé' }; return `<div class="li"><div><div class="t1"><a href="#" data-a="edit-contact" data-id="${esc(x.id || '')}">${esc(x.nom)}</a> <span class="pill ${i.role === 'Client' ? 'b' : ''}">${esc(i.role)}</span></div><div class="muted sm">${[emailsOf(x.emails).join(', '), x.tel, x.adresse].filter(Boolean).map(esc).join(' · ') || '—'}</div></div><div class="ra">${i.fixed ? '' : `<button class="xs dan" data-a="del-int" data-k="${k - 1}">Retirer</button>`}</div></div>`; }).join('')}`;
   if (A.tab === 'courrier') body = `<div class="ph"><h2>Courrier du dossier</h2><button class="xs" data-go="courrier">${ic('mail')}Classer un mail</button></div>${ms.map(m => mailRow(m)).join('') || '<div class="empty">Aucun mail classé. Utilisez le bouton « Classer » dans Outlook ou l’onglet Courrier.</div>'}`;
   if (A.tab === 'documents') { const f = d.folder || {}; const cur = A.files[d.id + '|' + A.tir]; const tirs = [['__root', 'Tout le dossier'], ...Store.TIROIRS.map(t => [t, t.replace(/^\d+ /, '')])];
-    body = `<div class="ph"><h2>Documents${f.imported ? ` <span class="pill b">Dossier repris : ${esc(f.nom || '')}</span>` : ''}</h2>${safeUrl(f.url) ? `<a class="btn xs" href="${esc(f.url)}" target="_blank" rel="noopener">${ic('ext')}Ouvrir dans ${f.imported && /my\.sharepoint/.test(f.url) ? 'OneDrive' : 'SharePoint'}</a>` : ''}</div>
+    body = `<div class="ph"><h2>Documents${f.imported ? ` <span class="pill b">${f.cree ? esc(f.emplacement || 'OneDrive') : 'Dossier repris'} : ${esc(f.nom || '')}</span>` : ''}</h2>${safeUrl(f.url) ? `<a class="btn xs" href="${esc(f.url)}" target="_blank" rel="noopener">${ic('ext')}Ouvrir dans ${f.imported && /my\.sharepoint/.test(f.url) ? 'OneDrive' : 'SharePoint'}</a>` : ''}</div>
     <div class="tir">${tirs.map(([t, l]) => `<button aria-pressed="${A.tir === t}" data-a="tir" data-t="${esc(t)}">${ic('dossiers')}<span>${esc(l)}</span></button>`).join('')}</div>
     <div class="drop" id="drop"><span>Déposez des fichiers ici pour les ranger dans « ${esc((tirs.find(x => x[0] === A.tir) || [, ''])[1])} »</span><label class="btn xs">Choisir des fichiers<input id="up" type="file" multiple hidden></label></div>
     ${!cur || cur.loading ? '<div class="empty"><span class="spin"></span></div>' : cur.err ? `<div class="empty">${esc(cur.err)} <button class="xs" data-a="tir" data-t="${esc(A.tir)}">Réessayer</button></div>` : cur.items.length ? cur.items.map(x => `<div class="li"><div><div class="t1">${x.isFolder ? '📁 ' : ''}${esc(x.name)}</div><div class="muted sm">${esc(fmtDT(x.date))}${x.size && !x.isFolder ? ' · ' + size(x.size) : ''}</div></div><div class="ra">${safeUrl(x.url) ? `<a class="btn xs" href="${esc(x.url)}" target="_blank" rel="noopener">Ouvrir</a>` : ''}</div></div>`).join('') : `<div class="empty">${cur.none ? 'Ce tiroir sera créé au premier document rangé.' : 'Ce tiroir est vide.'}</div>`}`;
@@ -608,9 +611,18 @@ const ACT = {
   'ib-new': x => { const m = A.inbox.items[+x.i]; if (m) newDossierFromMail(m, d => classify(m, d)); },
   settings: () => settings()
 };
+function emplForm() {
+  const l = Store.emplacements(); const v = {};
+  const fl = []; for (let i = 0; i < 3; i++) { const e = l[i] || {}; v['l' + i] = e.label || ''; v['p' + i] = e.path || ''; v['d' + i] = e.drive || 'me'; v['m' + i] = (e.matieres || []).join(', ');
+    fl.push({ html: `<h3 style="margin:${i ? 14 : 0}px 0 6px">Emplacement ${i + 1}${i ? ' (facultatif)' : ' (par défaut)'}</h3>` }, { n: 'l' + i, l: 'Nom', w: 'h', ph: 'Ex. Droit du travail' }, { n: 'd' + i, l: 'Où', t: 'select', o: [['me', 'Mon OneDrive'], ['site', 'SharePoint du cabinet']], w: 'h' }, { n: 'p' + i, l: 'Chemin du dossier', ph: 'Ex. BARRERE/Droit du travail/Dossiers' }, { n: 'm' + i, l: 'Choisi automatiquement pour les matières (facultatif)', ph: 'Ex. Responsabilité médicale' }); }
+  form('Où ranger mes nouveaux dossiers', [{ html: '<p class="muted sm" style="margin:0 0 10px">Réglage propre à chaque avocat. Le chemin part de la racine de votre OneDrive (ou de la bibliothèque SharePoint du cabinet). Chaque nouveau dossier y est créé au nom du client (« CLIENT c ADVERSAIRE » s’il y a un adversaire).</p>' }, ...fl], v, async f => {
+    const out = []; for (let i = 0; i < 3; i++) if (f['l' + i].trim() && f['p' + i].trim()) out.push({ label: f['l' + i].trim(), drive: f['d' + i], path: f['p' + i].trim().replace(/^\/+|\/+$/g, ''), matieres: f['m' + i].split(',').map(x => x.trim()).filter(Boolean) });
+    Store.setEmplacements(out.length ? out : null); toast('Emplacements enregistrés');
+  });
+}
 function settings() {
   openModal(`<div class="mh"><h2>Paramètres</h2><button type="button" class="x" data-close aria-label="Fermer">×</button></div>
-  <div class="pb"><dl class="kv"><dt>Connecté</dt><dd>${esc(S.me.name)}<div class="muted sm">${esc(S.me.mail)}</div></dd><dt>Mode</dt><dd>${Store.DEMO ? 'Démonstration (données fictives)' : 'Microsoft 365'}</dd><dt>Dossiers rangés dans</dt><dd>${esc(Store.CFG.siteUrl)}<div class="muted sm">${esc(Store.CFG.rootPath)}</div></dd><dt>Données à jour</dt><dd>${esc(S.loadedAt ? fmtDT(S.loadedAt) : '—')}</dd></dl>
+  <div class="pb"><dl class="kv"><dt>Connecté</dt><dd>${esc(S.me.name)}<div class="muted sm">${esc(S.me.mail)}</div></dd><dt>Mode</dt><dd>${Store.DEMO ? 'Démonstration (données fictives)' : 'Microsoft 365'}</dd><dt>Nouveaux dossiers</dt><dd>${Store.emplacements().map(e => `<div>${esc(e.label)} <span class="muted sm">— ${e.drive === 'me' ? 'mon OneDrive' : 'SharePoint'} › ${esc(e.path)}</span></div>`).join('')}<button type="button" class="lnk" id="st-emp">Modifier</button></dd><dt>Modèles et données</dt><dd>SharePoint du cabinet<div class="muted sm">${esc(Store.CFG.rootPath)}</div></dd><dt>Données à jour</dt><dd>${esc(S.loadedAt ? fmtDT(S.loadedAt) : '—')}</dd></dl>
   <h3 style="margin:18px 0 8px">Avocats du cabinet</h3><p class="muted sm" style="margin:0 0 8px">Ajoutez votre associé comme contact de catégorie « Avocat du cabinet », avec son adresse e-mail : il apparaîtra comme responsable possible.</p>
   <div class="acts">${Store.avocats().map(([m, n]) => `<span class="pill">${esc(n)}</span>`).join('')}</div>
   <h3 style="margin:18px 0 8px">Claude</h3><p class="muted sm" style="margin:0 0 8px">${Store.claudeKey.has() ? 'Connecté sur cet appareil.' : 'Non connecté sur cet appareil.'} Utilisé pour rédiger et pour proposer un dossier aux mails non reconnus.</p><div class="acts"><button type="button" class="xs" id="st-ck">${Store.claudeKey.has() ? 'Changer la clé' : 'Connecter Claude'}</button></div>
@@ -622,6 +634,7 @@ function settings() {
   $('#st-out').onclick = () => Store.signOut();
   $('#st-tk').onclick = () => { closeModal(); timingKeyForm(); };
   $('#st-ck').onclick = () => { closeModal(); claudeKeyForm(); };
+  $('#st-emp').onclick = () => { closeModal(); emplForm(); };
   $('#st-tm').onclick = () => { closeModal(); timingMap(); };
   $('#st-chk').onclick = () => { closeModal(); try { localStorage.removeItem('cab-site'); } catch (_) { } run(async () => { await Store.init(false, m => toast(m, true)); }, 'Connexion SharePoint vérifiée'); };
 }

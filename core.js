@@ -12,7 +12,7 @@ const SCOPES = ['User.Read', 'Mail.ReadWrite', 'Calendars.ReadWrite', 'Files.Rea
 const LISTS = { contacts: 'Cabinet - Contacts', dossiers: 'Cabinet - Dossiers', evenements: 'Cabinet - Evenements', temps: 'Cabinet - Temps', mails: 'Cabinet - Mails' };
 const KINDS = Object.keys(LISTS);
 const TIROIRS = ['01 Correspondance', '02 Pièces', '03 Procédure', '04 Facturation'];
-const MATIERES = ['Droit du travail – salarié', 'Droit du travail – employeur', 'Prud’hommes', 'Sécurité sociale', 'Contentieux commercial', 'Droit des sociétés', 'Baux', 'Droit de la famille', 'Pénal', 'Conseil', 'Autre'];
+const MATIERES = ['Droit du travail – salarié', 'Droit du travail – employeur', 'Prud’hommes', 'Responsabilité médicale', 'Sécurité sociale', 'Contentieux commercial', 'Droit des sociétés', 'Baux', 'Droit de la famille', 'Pénal', 'Conseil', 'Autre'];
 const CATEGORIES = ['Client', 'Adversaire', 'Avocat adverse', 'Juridiction', 'Expert', 'Huissier', 'Avocat du cabinet', 'Autre'];
 const ROLES = ['Adversaire', 'Avocat adverse', 'Juridiction', 'Expert', 'Huissier', 'Témoin', 'Autre'];
 const TYPES_EV = ['Audience', 'Délai', 'Conclusions', 'Rendez-vous', 'Tâche', 'Expertise', 'Autre'];
@@ -159,6 +159,7 @@ function confirmBox(title, text, label, fn) { return openModal(`<form><div class
 function errMsg(e) {
   if (!e) return 'Erreur inconnue.';
   if (e.status === 401) return 'Votre session Microsoft a expiré : reconnectez-vous.';
+  if (e.foreign) return 'Ce dossier est rangé dans le OneDrive de votre associé(e) : il faut qu’il/elle partage ce dossier (ou le dossier parent) avec vous pour y accéder.';
   if (e.status === 403) return 'Microsoft 365 refuse l’accès : vérifiez les autorisations de l’application (guide, étape 2).';
   if (e.status === 404) return 'Élément introuvable dans Microsoft 365 (déplacé ou supprimé ?).';
   if (e.status === 507) return 'Espace de stockage SharePoint plein.';
@@ -204,7 +205,7 @@ async function g(path, o) {
     if (body && !(body instanceof Blob) && typeof body === 'object') { h['Content-Type'] = 'application/json'; body = JSON.stringify(body); }
     const r = await fetch(url, { method: o.method || 'GET', headers: h, body });
     if (r.status === 429 || r.status === 503 || r.status === 504) { await sleep((+r.headers.get('Retry-After') || 2 + i * 2) * 1000); continue; }
-    if (!r.ok) { let msg = ''; try { const j = await r.json(); msg = j.error && j.error.message; } catch (_) { } const e = new Error(msg || 'Erreur Microsoft 365 (' + r.status + ')'); e.status = r.status; throw e; }
+    if (!r.ok) { let msg = ''; try { const j = await r.json(); msg = j.error && j.error.message; } catch (_) { } const e = new Error(msg || 'Erreur Microsoft 365 (' + r.status + ')'); e.status = r.status; const dm = /\/drives\/([^/]+)\//.exec(path); if ((r.status === 403 || r.status === 404) && dm && (!site || dm[1] !== site.driveId) && dm[1] !== myDrive) e.foreign = true; throw e; }
     if (o.raw) return r;
     if (r.status === 204) return null;
     return (r.headers.get('content-type') || '').includes('json') ? r.json() : r.text();
@@ -229,6 +230,8 @@ async function ensureChild(parentId, name, driveId) {
   }
 }
 async function ensurePath(driveId, path) { let id = (await g(`/drives/${driveId}/root?$select=id`)).id; for (const seg of String(path).split('/').filter(Boolean)) id = (await ensureChild(id, seg, driveId)).id; return id; }
+let myDrive = null;
+async function myDriveId() { if (!myDrive) myDrive = (await g('/me/drive?$select=id')).id; return myDrive; }
 const refOf = r => typeof r === 'string' ? { id: r, driveId: site && site.driveId } : r;
 async function setup(progress) {
   progress = progress || (() => { });
@@ -354,12 +357,22 @@ const Store = {
     if (!DEMO) { try { await g(`/sites/${site.siteId}/lists/${site.lists[k]}/items/${id}`, { method: 'DELETE' }); } catch (e) { if (e.status !== 404) throw e; } }
     S.data[k] = S.data[k].filter(x => x.id !== id); notify();
   },
-  /* dossier SharePoint du dossier, créé si besoin, avec ses tiroirs */
+  /* dossier OneDrive / SharePoint du dossier, créé si besoin à l'emplacement choisi (voir Store.emplacements) */
   async folder(d) {
     if (DEMO) return { url: '', tiroirs: Object.fromEntries(TIROIRS.map(t => [t, { id: d.id + '/' + t, url: '' }])) };
     if (d.folder && d.folder.imported) return d.folder;
     const c = Store.get('contacts', d.clientId) || { nom: 'Sans client' };
     if (d.folder && d.folder.id && d.folder.tiroirs && TIROIRS.every(t => d.folder.tiroirs[t])) return d.folder;
+    const em = d.emplacement || Store.emplacementPour(d.matiere);
+    if (em && em.drive === 'me') {
+      const dv = await myDriveId();
+      const base = await ensurePath(dv, em.path);
+      const adv = (d.intervenants || []).filter(i => i.role === 'Adversaire').map(i => (Store.get('contacts', i.contactId) || {}).nom).filter(Boolean)[0];
+      const nom = safeName(adv ? `${c.nom} c ${adv}` : c.nom).slice(0, 100);
+      const df = await ensureChild(base, nom, dv);
+      const folder = { id: df.id, url: df.webUrl, driveId: dv, imported: true, cree: true, nom, owner: S.me && S.me.mail, emplacement: em.label };
+      await Store.save('dossiers', Object.assign({}, d, { folder, emplacement: em })); return folder;
+    }
     const cf = await ensureChild(site.rootId, safeName(c.nom));
     const df = await ensureChild(cf.id, safeName(`${d.ref} - ${d.titre}`).slice(0, 100));
     const tiroirs = {}; for (const t of TIROIRS) { const x = await ensureChild(df.id, t); tiroirs[t] = { id: x.id, url: x.webUrl, driveId: site.driveId }; }
@@ -556,7 +569,23 @@ Store.timing = {
 
 /* ---------------- reprise de dossiers existants ---------------- */
 const DEMO_IMPORT = ['MARTIN c TRANSPORTS DUVAL', 'Sophie LEROY - ACME CONSEIL', '_BERNARD c SOCIETE GENERALE', 'DOSSIER PETITJEAN', 'BOULANGERIE DU PARC', 'Conventions collectives', 'NGUYEN C. HOTEL DU LAC'];
-Store.importSources = () => CFG.imports || [{ label: 'Droit du travail — OneDrive de Me Barrère', drive: 'me', path: 'BARRERE/Droit du travail/Dossiers' }, { label: 'Dossiers communs (SharePoint du cabinet)', drive: 'site', path: CFG.rootPath }];
+/* Où sont créés les nouveaux dossiers : propre à chaque avocat.
+   Par défaut : réglage du fichier config.js (emplacements par adresse e-mail), modifiable dans Paramètres (gardé sur l'appareil). */
+const EMPL_DEFAUT = {
+  'barrere@montjoie-avocats.com': [
+    { label: 'Droit du travail', drive: 'me', path: 'BARRERE/Droit du travail/Dossiers' },
+    { label: 'Responsabilité médicale', drive: 'me', path: 'BARRERE/Responsabilité médicale', matieres: ['Responsabilité médicale'] }
+  ]
+};
+Store.emplacements = function () {
+  try { const o = JSON.parse(localStorage.getItem('cab-empl-' + userKey()) || 'null'); if (Array.isArray(o) && o.length) return o; } catch (_) { }
+  const conf = Object.assign({}, EMPL_DEFAUT, CFG.emplacements || {});
+  const mine = S.me && conf[S.me.mail];
+  return mine && mine.length ? mine : [{ label: 'Dossiers communs (SharePoint du cabinet)', drive: 'site', path: CFG.rootPath }];
+};
+Store.setEmplacements = list => { try { if (list) localStorage.setItem('cab-empl-' + userKey(), JSON.stringify(list)); else localStorage.removeItem('cab-empl-' + userKey()); } catch (_) { } };
+Store.emplacementPour = function (matiere) { const l = Store.emplacements(); return l.find(e => (e.matieres || []).includes(matiere)) || l[0]; };
+Store.importSources = () => CFG.imports || [...Store.emplacements().filter(e => e.drive === 'me').map(e => ({ label: e.label + ' — mon OneDrive', drive: 'me', path: e.path })), { label: 'Dossiers communs (SharePoint du cabinet)', drive: 'site', path: CFG.rootPath }];
 Store.importList = async function (src) {
   if (DEMO) { await sleep(500); return DEMO_IMPORT.map((n, i) => ({ id: 'imp' + i, name: n, url: '', driveId: 'demo', modified: addDays(today(), -i * 9) + 'T10:00:00Z', size: (i + 1) * 4e6 })); }
   const segs = String(src.path || '').split('/').filter(Boolean).map(encodeURIComponent).join('/');
