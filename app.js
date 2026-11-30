@@ -495,11 +495,12 @@ function vDossier() {
   if (A.tab === 'intervenants') body = `<div class="ph"><h2>Intervenants</h2><button class="xs" data-a="add-int">${ic('plus')}Ajouter</button></div>
     ${[{ contactId: d.clientId, role: 'Client', fixed: true }, ...(d.intervenants || [])].map((i, k) => { const x = con(i.contactId) || { nom: 'Contact supprimé' }; return `<div class="li"><div><div class="t1"><a href="#" data-a="edit-contact" data-id="${esc(x.id || '')}">${esc(x.nom)}</a> <span class="pill ${i.role === 'Client' ? 'b' : ''}">${esc(i.role)}</span></div><div class="muted sm">${[emailsOf(x.emails).join(', '), x.tel, x.adresse].filter(Boolean).map(esc).join(' · ') || '—'}</div></div><div class="ra">${i.fixed ? '' : `<button class="xs dan" data-a="del-int" data-k="${k - 1}">Retirer</button>`}</div></div>`; }).join('')}`;
   if (A.tab === 'courrier') body = `<div class="ph"><h2>Courrier du dossier</h2><button class="xs" data-go="courrier">${ic('mail')}Classer un mail</button></div>${ms.map(m => mailRow(m)).join('') || '<div class="empty">Aucun mail classé. Utilisez le bouton « Classer » dans Outlook ou l’onglet Courrier.</div>'}`;
-  if (A.tab === 'documents') { const f = d.folder || {}; const cur = A.files[d.id + '|' + A.tir]; const tirs = [['__root', 'Tout le dossier'], ...Store.TIROIRS.map(t => [t, t.replace(/^\d+ /, '')])];
+  if (A.tab === 'documents') { const f = d.folder || {}; const stk = subOf(d); const cur = A.files[filesKey(d)]; const tirs = [['__root', 'Tout le dossier'], ...Store.TIROIRS.map(t => [t, t.replace(/^\d+ /, '')])];
     body = `<div class="ph"><h2>Documents${f.imported ? ` <span class="pill b">${f.cree ? esc(f.emplacement || 'OneDrive') : 'Dossier repris'} : ${esc(f.nom || '')}</span>` : ''}</h2>${safeUrl(f.url) ? `<a class="btn xs" href="${esc(f.url)}" target="_blank" rel="noopener">${ic('ext')}Ouvrir dans ${f.imported && /my\.sharepoint/.test(f.url) ? 'OneDrive' : 'SharePoint'}</a>` : ''}</div>
     <div class="tir">${tirs.map(([t, l]) => `<button aria-pressed="${A.tir === t}" data-a="tir" data-t="${esc(t)}">${ic('dossiers')}<span>${esc(l)}</span></button>`).join('')}</div>
     <div class="drop" id="drop"><span>Déposez des fichiers ici pour les ranger dans « ${esc((tirs.find(x => x[0] === A.tir) || [, ''])[1])} »</span><label class="btn xs">Choisir des fichiers<input id="up" type="file" multiple hidden></label></div>
-    ${!cur || cur.loading ? '<div class="empty"><span class="spin"></span></div>' : cur.err ? `<div class="empty">${esc(cur.err)} <button class="xs" data-a="tir" data-t="${esc(A.tir)}">Réessayer</button></div>` : cur.items.length ? cur.items.map(x => `<div class="li"><div><div class="t1">${x.isFolder ? '📁 ' : ''}${esc(x.name)}</div><div class="muted sm">${esc(fmtDT(x.date))}${x.size && !x.isFolder ? ' · ' + size(x.size) : ''}</div></div><div class="ra">${safeUrl(x.url) ? `<a class="btn xs" href="${esc(x.url)}" target="_blank" rel="noopener">Ouvrir</a>` : ''}</div></div>`).join('') : `<div class="empty">${cur.none ? 'Ce tiroir sera créé au premier document rangé.' : 'Ce tiroir est vide.'}</div>`}`;
+    ${stk.length ? `<div class="bar" style="margin:0 0 6px"><button class="xs" data-a="sub-up">← Retour</button><span class="muted sm">${stk.map(x => esc(x.name)).join(' › ')}</span></div>` : ''}
+    ${!cur || cur.loading ? '<div class="empty"><span class="spin"></span></div>' : cur.err ? `<div class="empty">${esc(cur.err)} <button class="xs" data-a="tir" data-t="${esc(A.tir)}">Réessayer</button></div>` : cur.items.length ? cur.items.map((x, i) => `<div class="li cl" data-a="${x.isFolder ? 'sub-in' : 'view'}" data-i="${i}"><div><div class="t1">${x.isFolder ? '📁 ' : ''}${esc(x.name)}</div><div class="muted sm">${esc(fmtDT(x.date))}${x.size && !x.isFolder ? ' · ' + size(x.size) : ''}</div></div><div class="ra">${x.isFolder ? '<span class="muted">›</span>' : `<button class="xs" data-a="view" data-i="${i}">Voir</button>`}</div></div>`).join('') : `<div class="empty">${cur.none ? 'Ce tiroir sera créé au premier document rangé.' : 'Ce tiroir est vide.'}</div>`}`;
     if (!cur) setTimeout(() => loadTir(d, A.tir), 0); }
   if (A.tab === 'agenda') body = `<div class="ph"><h2>Agenda du dossier</h2><button class="xs" data-a="new-ev" data-d="${esc(d.id)}">${ic('plus')}Événement</button></div>${mix(evs.filter(e => e.statut !== 'fait'), olItems().filter(o => o.d && o.d.id === d.id && o.date >= today()), false) || '<div class="empty">Aucun événement à venir.</div>'}${evs.some(e => e.statut === 'fait') ? `<div class="ph" style="border-top:1px solid var(--ln)"><h2 class="muted">Faits</h2></div>${evs.filter(e => e.statut === 'fait').sort((a, b) => evKey(b).localeCompare(evKey(a))).map(e => evRow(e)).join('')}` : ''}`;
   if (A.tab === 'temps') { const nf = tps.filter(x => !x.facture);
@@ -564,10 +565,57 @@ function vTemps() {
   ${rows.length ? `<table class="t stack"><thead><tr><th>Date</th><th>Dossier · description</th><th class="hm">Avocat</th><th class="r">Durée</th><th class="r">Montant HT</th></tr></thead><tbody>${rows.map(x => { const d = dos(x.dossierId); return `<tr class="cl" data-a="edit-tps" data-id="${esc(x.id)}"><td class="nw sm">${esc(fmtD(x.date, { day: 'numeric', month: 'short' }))}</td><td class="full"><span class="ref">${esc(d ? d.ref : '')}</span> ${esc(d ? (clientOf(d) || {}).nom || '' : '')}<div class="sm muted">${esc(x.description)}${x.timingId ? ' <span class="pill b">Timing</span>' : ''}</div></td><td class="hm sm">${esc(Store.avocatNom(x.auteur))}</td><td class="r num nw">${x.nature === 'Temps' ? hm(x.minutes) : esc(x.nature)}</td><td class="r num nw">${money(valOf(x, d))}</td></tr>`; }).join('')}</tbody></table>` : '<div class="empty">Aucune saisie ce mois-ci.</div>'}</div>`;
 }
 
+/* ---------- lecteur de documents intégré ---------- */
+let viewUrl = null;
+function closeViewer() { const v = document.getElementById('viewer'); if (v) v.remove(); if (viewUrl) { URL.revokeObjectURL(viewUrl); viewUrl = null; } }
+function decodeQP(t) { return t.replace(/=\r?\n/g, '').replace(/(=[0-9A-F]{2})+/gi, m => { try { return decodeURIComponent(m.replace(/=/g, '%')); } catch (_) { return m; } }); }
+function decodeB64(t) { try { const b = atob(t.replace(/\s+/g, '')); return new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0))); } catch (_) { return t; } }
+function decWord(h) { return String(h || '').replace(/=\?([^?]+)\?([BQ])\?([^?]*)\?=/gi, (m, cs, enc, txt) => enc.toUpperCase() === 'B' ? decodeB64(txt) : decodeQP(txt.replace(/_/g, ' '))); }
+function parseEml(raw) {
+  const split = t => { const i = t.search(/\r?\n\r?\n/); return i < 0 ? [t, ''] : [t.slice(0, i), t.slice(i).replace(/^\r?\n\r?\n/, '')]; };
+  const hdrs = t => { const o = {}; t.replace(/\r?\n[ \t]+/g, ' ').split(/\r?\n/).forEach(l => { const i = l.indexOf(':'); if (i > 0) o[l.slice(0, i).toLowerCase()] = l.slice(i + 1).trim(); }); return o; };
+  const body = (h, b) => { const te = (h['content-transfer-encoding'] || '').toLowerCase(); return te === 'base64' ? decodeB64(b) : te === 'quoted-printable' ? decodeQP(b) : b; };
+  const [h0, b0] = split(raw); const H = hdrs(h0); let text = '', html = '';
+  const walk = (h, b) => { const ct = h['content-type'] || 'text/plain'; const bd = /boundary="?([^";]+)"?/i.exec(ct);
+    if (/multipart/i.test(ct) && bd) { b.split('--' + bd[1]).slice(1).forEach(p => { if (/^--/.test(p)) return; const [ph, pb] = split(p.replace(/^\r?\n/, '')); walk(hdrs(ph), pb); }); }
+    else if (/text\/plain/i.test(ct) && !text && !/attachment/i.test(h['content-disposition'] || '')) text = body(h, b);
+    else if (/text\/html/i.test(ct) && !html) html = body(h, b); };
+  walk(H, b0);
+  if (!text && html) { const dv = document.createElement('div'); dv.innerHTML = html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ''); text = dv.innerText || dv.textContent || ''; }
+  return { from: decWord(H.from), to: decWord(H.to), date: H.date, subject: decWord(H.subject), text };
+}
+async function pdfCanvases(blob, box) {
+  const pdfjs = await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs');
+  pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+  const doc = await pdfjs.getDocument({ data: await blob.arrayBuffer() }).promise; box.innerHTML = '';
+  for (let p = 1; p <= doc.numPages; p++) { const pg = await doc.getPage(p); const w = box.clientWidth - 16; const v0 = pg.getViewport({ scale: 1 }); const sc = w / v0.width; const vp = pg.getViewport({ scale: sc * (window.devicePixelRatio || 1) }); const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; c.style.width = w + 'px'; c.style.display = 'block'; c.style.margin = '0 auto 10px'; c.style.boxShadow = '0 1px 4px rgba(0,0,0,.2)'; c.style.background = '#fff'; box.appendChild(c); await pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; }
+}
+async function viewDoc(it) {
+  closeViewer();
+  const v = document.createElement('div'); v.id = 'viewer'; v.className = 'viewer';
+  v.innerHTML = `<div class="vh"><b class="vt">${esc(it.name)}</b><span class="sp"></span><a class="btn xs" id="vdl" hidden>Télécharger</a><button class="xs" id="vx">Fermer</button></div><div class="vb" id="vb"><div class="empty"><span class="spin"></span> Ouverture…</div></div>`;
+  document.body.appendChild(v); v.querySelector('#vx').onclick = closeViewer;
+  const vb = v.querySelector('#vb'), kind = Store.viewKind(it.name), mobile = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
+  const showPdf = async blob => { if (mobile) { vb.innerHTML = '<div class="empty"><span class="spin"></span></div>'; vb.style.overflow = 'auto'; await pdfCanvases(blob, vb); } else { viewUrl = URL.createObjectURL(blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' })); vb.innerHTML = `<iframe src="${viewUrl}" title="${esc(it.name)}"></iframe>`; } };
+  const dl = async () => { const a = v.querySelector('#vdl'); a.hidden = false; a.onclick = async e => { e.preventDefault(); const b = await Store.fileBlob(it); const u = URL.createObjectURL(b); const l = document.createElement('a'); l.href = u; l.download = it.name; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }; };
+  try {
+    dl();
+    if (kind === 'pdf') await showPdf(await Store.fileBlob(it));
+    else if (kind === 'conv') { try { await showPdf(await Store.fileBlob(it, true)); } catch (e) { const u = await Store.previewUrl(it); vb.innerHTML = `<iframe src="${esc(u)}" title="${esc(it.name)}"></iframe>`; } }
+    else if (kind === 'img') { viewUrl = URL.createObjectURL(await Store.fileBlob(it)); vb.innerHTML = `<div class="vimg"><img src="${viewUrl}" alt="${esc(it.name)}"></div>`; }
+    else if (kind === 'eml') { const m = parseEml(await (await Store.fileBlob(it)).text()); vb.innerHTML = `<div class="vmail"><h2>${esc(m.subject || '(sans objet)')}</h2><div class="muted sm"><b>De :</b> ${esc(m.from || '')}<br><b>À :</b> ${esc(m.to || '')}<br><b>Date :</b> ${esc(m.date ? fmtDT(new Date(m.date)) : '')}</div><pre>${esc(m.text || '')}</pre></div>`; }
+    else if (kind === 'txt') { const t = await (await Store.fileBlob(it)).text(); vb.innerHTML = `<div class="vmail"><pre>${esc(/\.html?$/i.test(it.name) ? (() => { const d = document.createElement('div'); d.innerHTML = t.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ''); return d.innerText; })() : t)}</pre></div>`; }
+    else { try { const u = await Store.previewUrl(it); vb.innerHTML = `<iframe src="${esc(u)}" title="${esc(it.name)}"></iframe>`; } catch (_) { vb.innerHTML = '<div class="empty">Ce type de fichier ne peut pas être affiché ici. Utilisez « Télécharger ».</div>'; } }
+  } catch (e) { console.error(e); vb.innerHTML = `<div class="empty">${esc(errMsg(e))}</div>`; }
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('viewer')) closeViewer(); });
+
 /* ---------- chargements ---------- */
+const subOf = d => (A.sub = A.sub || {})[d.id + '|' + A.tir] || [];
+const filesKey = d => { const st = subOf(d); return d.id + '|' + A.tir + (st.length ? '|' + st[st.length - 1].id : ''); };
 async function loadTir(d, t) {
-  const k = d.id + '|' + t; A.files[k] = { loading: true };
-  try { const ref = await Store.tiroir(dos(d.id) || d, t, false); A.files[k] = ref ? { items: await Store.children(ref) } : { items: [], none: true }; }
+  const k = filesKey(d), st = subOf(d); A.files[k] = { loading: true };
+  try { const ref = st.length ? st[st.length - 1] : await Store.tiroir(dos(d.id) || d, t, false); A.files[k] = ref ? { items: await Store.children(ref) } : { items: [], none: true }; }
   catch (e) { A.files[k] = { err: errMsg(e) }; }
   if (A.view === 'dossier') render();
 }
@@ -578,9 +626,9 @@ async function loadInbox(more) {
   I.loading = false; render();
 }
 async function uploadFiles(files) {
-  const d = dos(A.did); if (!d) return;
-  await run(async () => { const ref = await Store.tiroir(d, A.tir, true); let n = 0; for (const file of files) { toast('Envoi de ' + file.name + '…', true); await Store.upload(ref, file.name, file); n++; } toast(n + ' fichier' + (n > 1 ? 's' : '') + ' rangé' + (n > 1 ? 's' : '')); });
-  delete A.files[d.id + '|' + A.tir]; render();
+  const d = dos(A.did); if (!d) return; const st = subOf(d);
+  await run(async () => { const ref = st.length ? st[st.length - 1] : await Store.tiroir(d, A.tir, true); let n = 0; for (const file of files) { toast('Envoi de ' + file.name + '…', true); await Store.upload(ref, file.name, file); n++; } toast(n + ' fichier' + (n > 1 ? 's' : '') + ' rangé' + (n > 1 ? 's' : '')); });
+  delete A.files[filesKey(d)]; render();
 }
 async function classify(m, d) {
   A.saving[m.id] = 'Classement…'; render();
@@ -610,7 +658,10 @@ const ACT = {
   'mod-reload': () => loadMod(true), claude: () => claudeForm(dos(A.did)), courrier: () => courrierForm(dos(A.did)),
   'ib-claude': x => claudeClassify(+x.i), 't-map': () => timingMap(), 't-key': () => timingKeyForm(),
   tab: x => { A.tab = x.t; render(); }, toggle: x => { A.open[x.id] = !A.open[x.id]; render(); },
-  tir: x => { A.tir = x.t; delete A.files[A.did + '|' + x.t]; render(); },
+  tir: x => { A.tir = x.t; (A.sub = A.sub || {})[A.did + '|' + x.t] = []; delete A.files[A.did + '|' + x.t]; render(); },
+  'sub-in': x => { const d = dos(A.did), cur = A.files[filesKey(d)], it = cur && cur.items[+x.i]; if (!it) return; const k = A.did + '|' + A.tir; (A.sub = A.sub || {})[k] = subOf(d).concat([{ id: it.id, driveId: it.driveId, name: it.name }]); delete A.files[filesKey(d)]; render(); },
+  'sub-up': () => { const d = dos(A.did); A.sub[A.did + '|' + A.tir] = subOf(d).slice(0, -1); render(); },
+  view: x => { const d = dos(A.did), cur = A.files[filesKey(d)], it = cur && cur.items[+x.i]; if (it) viewDoc(it); },
   'add-int': () => intervenantForm(dos(A.did)),
   'del-int': x => { const d = dos(A.did); const it = (d.intervenants || []).slice(); it.splice(+x.k, 1); run(() => Store.save('dossiers', Object.assign({}, d, { intervenants: it }))); },
   'save-notes': () => run(() => Store.save('dossiers', Object.assign({}, dos(A.did), { notes: $('#notes').value })), 'Notes enregistrées'),

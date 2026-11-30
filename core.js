@@ -584,6 +584,17 @@ Store.removeDossier = async function (d, corbeille) {
   for (const k of ['evenements', 'temps', 'mails']) for (const x of (S.data[k] || []).filter(x => x.dossierId === d.id)) await Store.remove(k, x.id);
   await Store.remove('dossiers', d.id);
 };
+/* Lecture d'un document dans l'application : contenu brut, ou converti en PDF par Microsoft (Word, Excel, PowerPoint…) */
+const PDF_CONV = /\.(docx?|dotx?|odt|rtf|xlsx?|ods|csv|pptx?|ppsx?|potx?|odp)$/i;
+Store.viewKind = name => /\.pdf$/i.test(name) ? 'pdf' : /\.(png|jpe?g|gif|webp|heic|bmp|svg)$/i.test(name) ? 'img' : /\.eml$/i.test(name) ? 'eml' : /\.(txt|md|json|xml|log|html?)$/i.test(name) ? 'txt' : PDF_CONV.test(name) ? 'conv' : 'other';
+Store.fileBlob = async function (item, asPdf) {
+  if (DEMO) throw new Error('Aperçu indisponible en démonstration.');
+  const dv = item.driveId || site.driveId;
+  if (asPdf) { const r = await g(`/drives/${dv}/items/${item.id}/content?format=pdf`, { raw: true }); if (!r.ok) throw new Error('Conversion impossible'); return r.blob(); }
+  const it = await g(`/drives/${dv}/items/${item.id}?select=id,@microsoft.graph.downloadUrl`);
+  const r = await fetch(it['@microsoft.graph.downloadUrl']); if (!r.ok) throw new Error('Téléchargement impossible (' + r.status + ')'); return r.blob();
+};
+Store.previewUrl = async item => (await g(`/drives/${item.driveId || site.driveId}/items/${item.id}/preview`, { method: 'POST', body: {} })).getUrl;
 Store.reglage = cle => (S.data.reglages || []).find(r => r.cle === cle);
 Store.setReglage = async (cle, valeur) => { const r = Store.reglage(cle); if (valeur == null) { if (r) await Store.remove('reglages', r.id); return; } await Store.save('reglages', Object.assign({}, r || {}, { cle, valeur })); };
 Store.emplacements = function () {
