@@ -3,9 +3,9 @@
 'use strict';
 const { Store, U, UI } = window.Cab;
 const { esc, fmtD, fmtDT, normT, size, emailsOf } = U;
-const { toast, form, errMsg } = UI;
+const { toast, form, errMsg, destPicker } = UI;
 const S = Store.S, $ = s => document.querySelector(s);
-const P = { mail: null, sel: null, q: '', atts: true, dates: true, busy: '', result: null, err: null, cWhy: '', cBusy: false };
+const P = { dest: null, dpFor: null, mail: null, sel: null, q: '', atts: true, dates: true, busy: '', result: null, err: null, cWhy: '', cBusy: false };
 const inOutlook = () => !!(window.Office && Office.context && Office.context.mailbox && Office.context.mailbox.item);
 const appUrl = h => location.href.replace(/taskpane\.html.*$/, 'index.html') + (h ? '#' + h : '');
 const clientOf = d => d && Store.get('contacts', d.clientId);
@@ -25,7 +25,7 @@ async function readMail() {
   return { id: restId(it), msgId: it.internetMessageId || '', subject: it.subject || '(sans objet)', from: { name: fr.displayName || '', address: String(fr.emailAddress || '').toLowerCase() }, to: (it.to || []).map(r => ({ name: r.displayName || '', address: String(r.emailAddress || '').toLowerCase() })), date: it.dateTimeCreated ? new Date(it.dateTimeCreated).toISOString() : '', preview: U.newPart(txt).slice(0, 3000), attachments: (it.attachments || []).filter(a => !a.isInline).map(a => ({ name: a.name, size: a.size })) };
 }
 async function load() {
-  P.result = null; P.err = null; P.sel = null; P.q = ''; P.busy = '';
+  P.result = null; P.err = null; P.sel = null; P.q = ''; P.busy = ''; P.dpEl = null; P.dpFor = null;
   P.mail = await readMail();
   if (!P.mail) { $('#pane').innerHTML = '<div class="card">Enregistrez d’abord ce brouillon, ou classez le mail une fois envoyé depuis « Éléments envoyés ».</div>'; $('#foot').hidden = true; return; }
   const s = Store.suggest(P.mail); P.sel = s[0] ? s[0].d.id : null;
@@ -39,7 +39,7 @@ function render() {
   const m = P.mail, pane = $('#pane'), foot = $('#foot');
   if (P.result) {
     const r = P.result, d = Store.get('dossiers', r.dossierId);
-    pane.innerHTML = `<div class="ok">✓ Classé dans <a href="${esc(appUrl('d-' + r.dossierId))}" target="_blank" rel="noopener">${esc(d ? d.ref + ' · ' + ((clientOf(d) || {}).nom || '') : '')}</a><div class="sm" style="font-weight:400">${r.atts ? `Mail et ${r.atts} pièce${r.atts > 1 ? 's' : ''} jointe${r.atts > 1 ? 's' : ''} enregistrés dans SharePoint.` : 'Mail enregistré dans SharePoint.'}${r.failed ? ` ${r.failed} pièce(s) n’ont pas pu être copiées.` : ''}</div></div>
+    pane.innerHTML = `<div class="ok">✓ Classé dans <a href="${esc(appUrl('d-' + r.dossierId))}" target="_blank" rel="noopener">${esc(d ? d.ref + ' · ' + ((clientOf(d) || {}).nom || '') : '')}</a><div class="sm" style="font-weight:400">${r.atts ? `Mail et ${r.atts} pièce${r.atts > 1 ? 's' : ''} jointe${r.atts > 1 ? 's' : ''} enregistrés dans le dossier.` : 'Mail enregistré dans le dossier.'}${r.failed ? ` ${r.failed} pièce(s) n’ont pas pu être copiées.` : ''}</div></div>
     ${r.dates.length ? `<div class="sec">Dates trouvées dans le mail</div>${r.dates.map(e => `<div class="card" id="ev-${esc(e.id)}"><b>${esc(fmtD(e.date, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }))}${e.heure ? ' à ' + esc(e.heure.replace(':', 'h')) : ''}</b> · ${esc(e.type)}<div class="quote">« ${esc((e.source || {}).extrait || '')} »</div><div class="acts" style="margin-top:8px"><button class="xs pri" data-ev-ok="${esc(e.id)}">Valider + agenda Outlook</button><button class="xs" data-ev-no="${esc(e.id)}">Ignorer</button></div></div>`).join('')}` : ''}
     <p class="sm muted">Vous pourrez retrouver ${r.dates.length ? 'ces dates et ' : ''}ce mail dans l’application, onglet Courrier du dossier.</p>`;
     foot.hidden = false; foot.innerHTML = `<a class="btn pri" style="width:100%;min-height:44px" href="${esc(appUrl('d-' + r.dossierId))}" target="_blank" rel="noopener">Ouvrir le dossier</a>`;
@@ -59,10 +59,12 @@ function render() {
   <input id="pq" type="search" placeholder="Client, référence, intitulé…" value="${esc(P.q)}" autocomplete="off">
   <div class="res" style="margin-top:8px">${others.map(d => optRow(d)).join('')}${n && !others.length ? '<p class="sm muted">Aucun autre dossier ne correspond.</p>' : ''}${selD && !sug.some(s => s.d.id === selD.id) && !others.some(d => d.id === selD.id) ? optRow(selD) : ''}</div>
   <div class="acts" style="margin-top:6px"><button class="lnk" id="newd">+ Nouveau dossier pour ce mail</button><button class="xs" id="askc"${P.cBusy ? ' disabled' : ''}>${P.cBusy ? '<span class="spin"></span> Claude analyse…' : 'Demander à Claude'}</button></div>${P.cWhy ? `<div class="sm muted" style="margin-top:6px">${esc(P.cWhy)}</div>` : ''}
+  ${selD ? '<div class="sec">Ranger dans</div><div id="dpk"></div>' : ''}
   <div class="sec">Options</div>
   <label class="chk"><input type="checkbox" id="oatt"${P.atts ? ' checked' : ''}${m.attachments.length ? '' : ' disabled'}> Enregistrer les pièces jointes${m.attachments.length ? ` (${m.attachments.length})` : ' (aucune)'}</label>
   <label class="chk" style="margin-top:6px"><input type="checkbox" id="odat"${P.dates ? ' checked' : ''}> Me proposer les dates trouvées dans le mail</label>
   ${P.err ? `<div class="card" style="color:var(--red);margin-top:12px">${esc(P.err)}</div>` : ''}`;
+  if (selD) { if (P.dpFor !== selD.id || !P.dpEl) { P.dpFor = selD.id; P.dest = null; P.dpEl = document.createElement('div'); destPicker(P.dpEl, selD, r => { P.dest = r; }); } $('#dpk').appendChild(P.dpEl); }
   foot.hidden = false;
   foot.innerHTML = P.busy ? `<button class="pri" disabled><span class="spin"></span> ${esc(P.busy)}</button>` : `<button class="pri" id="go"${selD ? '' : ' disabled'}>${selD ? 'Classer dans ' + esc(selD.ref) : 'Choisissez un dossier'}</button>`;
 }
@@ -70,7 +72,7 @@ async function go() {
   const d = Store.get('dossiers', P.sel); if (!d) return;
   P.busy = 'Classement…'; P.err = null; render();
   try {
-    const r = await Store.classify(P.mail.id, d, { attachments: P.atts, dates: P.dates }, msg => { P.busy = msg; render(); });
+    const r = await Store.classify(P.mail.id, d, { attachments: P.atts, dates: P.dates, dest: P.dest }, msg => { P.busy = msg; render(); });
     P.result = Object.assign({ dossierId: d.id }, r);
   } catch (e) { console.error(e); P.err = errMsg(e); }
   P.busy = ''; render();

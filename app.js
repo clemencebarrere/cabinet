@@ -3,7 +3,7 @@
 'use strict';
 const { Store, U, UI } = window.Cab;
 const { esc, today, addDays, daysTo, fmtD, fmtDT, normT, size, money, hm, safeUrl, emailsOf } = U;
-const { toast, form, confirmBox, openModal, closeModal, errMsg } = UI;
+const { toast, form, confirmBox, openModal, closeModal, errMsg, destPicker } = UI;
 const S = Store.S, $ = s => document.querySelector(s);
 const A = { view: 'accueil', did: null, tab: 'synthese', q: '', fStat: 'ouvert', fResp: '', fMat: '', cq: '', cCat: '', agRange: 30, agMine: false, open: {}, tir: Store.TIROIRS[0], files: {}, inbox: { folder: 'inbox', q: '', items: [], next: null, loading: false, err: null, loaded: false }, saving: {}, tq: '', tMonth: today().slice(0, 7), ol: { items: [], at: 0, loading: false, err: null }, rep: { src: 0, items: [], loading: false, err: null, matiere: 'Droit du travail – salarié', resp: '' }, sugg: {}, mod: { items: null, loading: false, err: null } };
 const ICON = {
@@ -633,10 +633,23 @@ async function uploadFiles(files) {
   await run(async () => { const ref = st.length ? st[st.length - 1] : await Store.tiroir(d, A.tir, true); let n = 0; for (const file of files) { toast('Envoi de ' + file.name + '…', true); await Store.upload(ref, file.name, file); n++; } toast(n + ' fichier' + (n > 1 ? 's' : '') + ' rangé' + (n > 1 ? 's' : '')); });
   delete A.files[filesKey(d)]; render();
 }
-async function classify(m, d) {
+function classify(m, d) {
+  if (Store.DEMO) return doClassify(m, d, {});
+  setTimeout(() => askDest(m, d), 60);
+}
+function askDest(m, d) {
+  let dest = null;
+  openModal(`<form><div class="mh"><h2>Ranger dans ${esc(d.ref)}</h2><button type="button" class="x" data-close aria-label="Fermer">×</button></div><div class="pb">
+  <p class="sm" style="margin:0 0 8px"><b>${esc(m.subject || '')}</b></p><div id="dpk"></div>
+  <label class="chk" style="margin-top:10px"><input type="checkbox" name="att"${m.hasAttachments ? ' checked' : ' disabled'}> Enregistrer les pièces jointes</label>
+  <label class="chk" style="margin-top:6px"><input type="checkbox" name="dat" checked> Me proposer les dates trouvées dans le mail</label></div>
+  <div class="mf"><span class="sp"></span><button type="button" data-close>Annuler</button><button class="pri" type="submit">Classer</button></div></form>`, async fd => { doClassify(m, d, { dest, attachments: !!fd.att, dates: !!fd.dat }); return true; });
+  destPicker(document.getElementById('dpk'), d, r => { dest = r; });
+}
+async function doClassify(m, d, opts) {
   A.saving[m.id] = 'Classement…'; render();
   await run(async () => {
-    const r = await Store.classify(m.id, d, {}, msg => { A.saving[m.id] = msg; if (A.view === 'courrier') render(); });
+    const r = await Store.classify(m.id, d, opts, msg => { A.saving[m.id] = msg; if (A.view === 'courrier') render(); });
     toast(`Classé dans ${d.ref}${r.atts ? ` avec ${r.atts} pièce${r.atts > 1 ? 's' : ''} jointe${r.atts > 1 ? 's' : ''}` : ''}${r.failed ? ` (${r.failed} en échec)` : ''}${r.dates.length ? ` · ${r.dates.length} date${r.dates.length > 1 ? 's' : ''} à valider` : ''}`);
   });
   delete A.saving[m.id]; render();

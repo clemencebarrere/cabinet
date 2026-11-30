@@ -179,3 +179,10 @@ dl.kv dt{color:var(--mu)}dl.kv dd{margin:0;overflow-wrap:anywhere}
 .viewer iframe{width:100%;height:100%;border:0;background:#fff;border-radius:6px}
 .viewer .vimg{display:grid;place-items:center;min-height:100%}.viewer .vimg img{max-width:100%;max-height:calc(100vh - 80px);object-fit:contain}
 .viewer .vmail{max-width:860px;margin:0 auto;background:#fff;border-radius:10px;padding:18px 20px}.viewer .vmail pre{white-space:pre-wrap;word-wrap:break-word;font:14px/1.5 -apple-system,system-ui,sans-serif;margin:14px 0 0}
+
+/* choix du sous-dossier */
+.dp{border:1px solid var(--ln);border-radius:10px;padding:10px;background:var(--sf2)}
+.dp-path{font-weight:600;font-size:13px;margin-bottom:6px;word-break:break-word}
+.dp-acts{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+.dp-list{display:flex;flex-direction:column;gap:4px;max-height:220px;overflow:auto}
+.dp-it{text-align:left;justify-content:space-between;display:flex;width:100%;background:var(--sf);font-weight:500}

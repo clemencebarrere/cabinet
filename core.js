@@ -476,14 +476,15 @@ const Store = {
     const base = safeName(`${dt.slice(0, 10)} ${sens === 'envoyé' ? 'envoi à' : 'de'} ${who || ''} - ${m.subject || 'sans objet'}`).slice(0, 140);
     progress('Enregistrement du mail…');
     const mime = await (await g(`/me/messages/${encodeURIComponent(id)}/$value`, { raw: true })).blob();
-    const mf = await Store.upload(await Store.tiroir(d, TIROIRS[0], true), base + '.eml', new Blob([mime], { type: 'message/rfc822' }));
+    const dest = opts.dest && opts.dest.id ? opts.dest : (f.imported ? { id: f.id, driveId: f.driveId } : null);
+    const mf = await Store.upload(dest || await Store.tiroir(d, TIROIRS[0], true), base + '.eml', new Blob([mime], { type: 'message/rfc822' }));
     const atts = [];
     if (opts.attachments) for (const a of (m.attachments || []).filter(a => !a.isInline)) {
       progress('Pièce jointe : ' + a.name);
       try {
         const b = await (await g(`/me/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(a.id)}/$value`, { raw: true })).blob();
         let nm = safeName(a.name || 'pièce jointe'); if (/itemAttachment/.test(a['@odata.type'] || '') && !/\.\w{2,4}$/.test(nm)) nm += '.eml';
-        const up = await Store.upload(await Store.tiroir(d, TIROIRS[1], true), nm, b);
+        const up = await Store.upload(dest || await Store.tiroir(d, TIROIRS[1], true), nm, b);
         atts.push({ name: up.name || nm, size: a.size, fileId: up.id, url: up.webUrl });
       } catch (e) { atts.push({ name: a.name, size: a.size, error: true }); }
     }
@@ -753,5 +754,30 @@ function mapMsg(m) {
   return { id: m.id, subject: m.subject || '(sans objet)', from: { name: fa.name || '', address: String(fa.address || '').toLowerCase() }, to: (m.toRecipients || []).map(r => ({ name: r.emailAddress.name || '', address: String(r.emailAddress.address || '').toLowerCase() })), date: m.receivedDateTime || m.sentDateTime, preview: m.bodyPreview || '', hasAttachments: !!m.hasAttachments, msgId: m.internetMessageId || m.id, webLink: m.webLink };
 }
 
-window.Cab = { Store, U: { esc, pad, ymd, today, addDays, daysTo, fmtD, fmtDT, normT, nid, size, money, hm, safeUrl, emailsOf, detectDates, htmlToText, newPart, sleep }, UI: { toast, openModal, closeModal, form, field, confirmBox, errMsg } };
+/* Choix du sous-dossier où ranger un mail (application et panneau Outlook).
+   host : élément où afficher ; d : dossier ; onChange(ref|null) : null = emplacement par défaut */
+function destPicker(host, d, onChange) {
+  const key = 'cab-dest-' + d.id;
+  let stack = []; try { stack = JSON.parse(localStorage.getItem(key) || '[]') || []; } catch (_) { }
+  let items = null, err = null, root = null;
+  const cur = () => stack.length ? stack[stack.length - 1] : root;
+  const emit = () => { try { localStorage.setItem(key, JSON.stringify(stack)); } catch (_) { } onChange(stack.length ? stack[stack.length - 1] : null); };
+  const draw = () => {
+    const path = [(d.folder && d.folder.nom) || 'Dossier principal', ...stack.map(x => x.name)];
+    host.innerHTML = `<div class="dp"><div class="dp-path">📂 ${path.map(esc).join(' › ')}</div>
+      <div class="dp-acts">${stack.length ? '<button type="button" class="xs" data-dp="up">← Remonter</button>' : ''}<button type="button" class="xs" data-dp="new">+ Nouveau sous-dossier</button></div>
+      <div class="dp-list">${err ? `<div class="sm" style="color:var(--red)">${esc(err)}</div>` : items === null ? '<div class="sm muted"><span class="spin"></span> Lecture des sous-dossiers…</div>' : items.length ? items.map((x, i) => `<button type="button" class="dp-it" data-dp="in" data-i="${i}">📁 ${esc(x.name)} <span class="muted">›</span></button>`).join('') : '<div class="sm muted">Aucun sous-dossier ici.</div>'}</div>
+      <div class="sm muted" style="margin-top:4px">Le mail${''} et ses pièces jointes seront rangés dans « ${esc(path[path.length - 1])} ».</div></div>`;
+  };
+  const load = async () => { items = null; err = null; draw(); try { if (!root) { const f = await Store.folder(d); root = f.imported ? { id: f.id, driveId: f.driveId, name: f.nom } : { id: f.id, driveId: f.driveId || (site && site.driveId), name: d.ref }; } items = (await Store.children(cur())).filter(x => x.isFolder).sort((a, b) => a.name.localeCompare(b.name, 'fr')); } catch (e) { err = errMsg(e); } draw(); };
+  host.onclick = async e => {
+    const b = e.target.closest('[data-dp]'); if (!b) return; e.preventDefault();
+    if (b.dataset.dp === 'in') { const x = items[+b.dataset.i]; stack.push({ id: x.id, driveId: x.driveId, name: x.name }); emit(); load(); }
+    else if (b.dataset.dp === 'up') { stack.pop(); emit(); load(); }
+    else if (b.dataset.dp === 'new') { const n = (prompt('Nom du nouveau sous-dossier :') || '').trim(); if (!n) return; try { const c = cur(); const x = await ensureChild(c.id, safeName(n), c.driveId); stack.push({ id: x.id, driveId: c.driveId, name: x.name }); emit(); load(); } catch (er) { toast(errMsg(er)); } }
+  };
+  if (DEMO) { host.innerHTML = '<div class="sm muted">Choix du sous-dossier : disponible avec Microsoft 365.</div>'; onChange(null); return; }
+  emit(); load();
+}
+window.Cab = { Store, U: { esc, pad, ymd, today, addDays, daysTo, fmtD, fmtDT, normT, nid, size, money, hm, safeUrl, emailsOf, detectDates, htmlToText, newPart, sleep }, UI: { toast, openModal, closeModal, form, field, confirmBox, errMsg, destPicker } };
 })();
