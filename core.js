@@ -852,13 +852,14 @@ function mapMsg(m) {
 function destPicker(host, d, onChange, o) {
   o = o || {}; const key = (o.key || 'cab-dest-') + d.id;
   let stack = []; try { stack = JSON.parse(localStorage.getItem(key) || '[]') || []; } catch (_) { }
-  let items = null, err = null, root = null;
+  let items = null, err = null, root = null, creating = false, busy = false;
   const cur = () => stack.length ? stack[stack.length - 1] : root;
   const emit = () => { try { localStorage.setItem(key, JSON.stringify(stack)); } catch (_) { } onChange(stack.length ? stack[stack.length - 1] : null); };
   const draw = () => {
     const path = [(d.folder && d.folder.nom) || 'Dossier principal', ...stack.map(x => x.name)];
     host.innerHTML = `<div class="dp"><div class="dp-path">📂 ${path.map(esc).join(' › ')}</div>
-      <div class="dp-acts">${stack.length ? '<button type="button" class="xs" data-dp="up">← Remonter</button>' : ''}<button type="button" class="xs" data-dp="new">+ Nouveau sous-dossier</button></div>
+      <div class="dp-acts">${stack.length ? '<button type="button" class="xs" data-dp="up">← Remonter</button>' : ''}${creating ? '' : '<button type="button" class="xs" data-dp="new">+ Nouveau sous-dossier</button>'}</div>
+      ${creating ? `<div class="dp-new" style="display:flex;gap:6px;margin-bottom:6px"><input type="text" class="dp-nom" placeholder="Nom du sous-dossier" style="flex:1;min-width:0" autocomplete="off"${busy ? ' disabled' : ''}><button type="button" class="xs pri" data-dp="ok"${busy ? ' disabled' : ''}>${busy ? '…' : 'Créer'}</button><button type="button" class="xs" data-dp="cancel">Annuler</button></div>` : ''}
       <div class="dp-list">${err ? `<div class="sm" style="color:var(--red)">${esc(err)}</div>` : items === null ? '<div class="sm muted"><span class="spin"></span> Lecture des sous-dossiers…</div>' : items.length ? items.map((x, i) => `<button type="button" class="dp-it" data-dp="in" data-i="${i}">📁 ${esc(x.name)} <span class="muted">›</span></button>`).join('') : '<div class="sm muted">Aucun sous-dossier ici.</div>'}</div>
       <div class="sm muted" style="margin-top:4px">${!stack.length && !o.label ? 'Par défaut : le mail dans « Correspondance », les pièces jointes dans « Pièces ». Choisissez un sous-dossier pour tout y ranger.' : `${esc(o.label || 'Le mail et ses pièces jointes seront rangés dans')} « ${esc(path[path.length - 1])} ».`}</div></div>`;
   };
@@ -867,8 +868,18 @@ function destPicker(host, d, onChange, o) {
     const b = e.target.closest('[data-dp]'); if (!b) return; e.preventDefault();
     if (b.dataset.dp === 'in') { const x = items[+b.dataset.i]; stack.push({ id: x.id, driveId: x.driveId, name: x.name }); emit(); load(); }
     else if (b.dataset.dp === 'up') { stack.pop(); emit(); load(); }
-    else if (b.dataset.dp === 'new') { const n = (prompt('Nom du nouveau sous-dossier :') || '').trim(); if (!n) return; try { const c = cur(); const x = await ensureChild(c.id, safeName(n), c.driveId); stack.push({ id: x.id, driveId: c.driveId, name: x.name }); emit(); load(); } catch (er) { toast(errMsg(er)); } }
+    else if (b.dataset.dp === 'new') { creating = true; draw(); const i = host.querySelector('.dp-nom'); if (i) i.focus(); }
+    else if (b.dataset.dp === 'cancel') { creating = false; busy = false; draw(); }
+    else if (b.dataset.dp === 'ok') creer();
   };
+  /* création sans fenêtre « prompt » (bloquée dans le panneau Outlook) */
+  const creer = async () => {
+    const i = host.querySelector('.dp-nom'); const n = (i && i.value || '').trim(); if (!n || busy) { if (i) i.focus(); return; }
+    busy = true; draw(); const i2 = host.querySelector('.dp-nom'); if (i2) i2.value = n;
+    try { const c = cur(); const x = await ensureChild(c.id, safeName(n), c.driveId); stack.push({ id: x.id, driveId: c.driveId, name: x.name }); creating = false; busy = false; emit(); load(); }
+    catch (er) { busy = false; err = null; draw(); const i3 = host.querySelector('.dp-nom'); if (i3) i3.value = n; toast(errMsg(er)); }
+  };
+  host.onkeydown = e => { if (e.target.classList && e.target.classList.contains('dp-nom')) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); creer(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); creating = false; draw(); } } };
   if (DEMO) { host.innerHTML = '<div class="sm muted">Choix du sous-dossier : disponible avec Microsoft 365.</div>'; onChange(null); return; }
   emit(); load();
 }
